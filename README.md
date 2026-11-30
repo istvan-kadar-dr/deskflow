@@ -277,6 +277,7 @@ flowchart TD
 | `deskflow/desks/_template.py` | Starting point for a new driver | – |
 | `deskflow/macos.py`, `autostart.py` | What differs between Windows and macOS | No |
 | `packaging/macos/` | Builds `Deskflow.app` with PyInstaller | No |
+| `.github/workflows/` | Tests every change on Windows and macOS, and builds a draft release when a version tag is pushed | No |
 
 ## Add your desk
 
