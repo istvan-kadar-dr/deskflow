@@ -1,14 +1,8 @@
-"""Bluetooth LE control of a LINAK-based desk (IKEA IDÅSEN).
+"""Bluetooth connection to a desk of any type.
 
 All BLE work runs on a private asyncio loop in a background thread. Results are
-reported back to the Qt thread through signals.
-
-Safety principles:
-- Movement goes to an absolute target via the desk's reference input; the desk
-  itself handles acceleration and its own anti-collision.
-- If the desk stops early, does not start, moves the wrong way (e.g. someone
-  presses the panel) or a move takes too long, we stop and give up. No retries.
-- A STOP command is always sent at the end of a move.
+reported back to the Qt thread through signals. What is specific to a type of
+desk lives in desks/, how it's moved safely in safe_move.py.
 
 The connection doubles as the lock between computers: the desk accepts one at a
 time and is invisible to others while connected. While `hold` is set it is kept
@@ -18,44 +12,28 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import struct
 import threading
-from dataclasses import dataclass
 
 from bleak import BleakClient, BleakScanner
 from bleak.exc import BleakBluetoothNotAvailableError, BleakBluetoothNotAvailableReason
 from PySide6.QtCore import QObject, Signal
 
-from .config import IS_MAC, MIN_HEIGHT_MM
+from .config import IS_MAC
+from .desks import (DEFAULT_DRIVER_ID, DeskDriver, DeskError, DeskNotNearby, FoundDesk, check_supported, driver_by_id,
+                    identify)
+from .safe_move import MoveResult, safe_move
 
 log = logging.getLogger(__name__)
 
-LINAK_CONTROL_SERVICE = "99fa0001-338a-1024-8a49-009c0215f78a"
-COMMAND_CHAR = "99fa0002-338a-1024-8a49-009c0215f78a"
-HEIGHT_CHAR = "99fa0021-338a-1024-8a49-009c0215f78a"
-REFERENCE_INPUT_CHAR = "99fa0031-338a-1024-8a49-009c0215f78a"
-CMD_WAKEUP = bytes([0xFE, 0x00])
-CMD_STOP = bytes([0xFF, 0x00])
-
-BASE_HEIGHT_MM = MIN_HEIGHT_MM  # raw height is an offset from this, in 0.1 mm
-MOVE_TIMEOUT_S = 30
-START_TIMEOUT_S = 2.5
-TARGET_TOLERANCE_MM = 3
-POLL_INTERVAL_S = 0.2
 CONNECT_ATTEMPTS = 3
 FIRST_READ_TIMEOUT_S = 40.0  # the system's pairing dialog stays up for 30 s
 
-PAIRING_HINT = "Hold the Bluetooth button on the desk panel until the light blinks, then try again."
-if IS_MAC:
-    PAIRING_HINT += " Choose Connect when macOS asks to pair."
+PAIRING_HINT = ("Put the desk in Bluetooth pairing mode (often a Bluetooth button on its panel, held until a light "
+                "blinks), then try again.")
 
 
-class DeskError(Exception):
-    """A failure that should be shown to the user."""
-
-
-class DeskNotNearby(DeskError):
-    """The desk isn't advertising: out of range (e.g. at the office) or busy with another device."""
+def pairing_hint(driver: type[DeskDriver]) -> str:
+    return driver.pairing_hint + (" Choose Connect when macOS asks to pair." if IS_MAC else "")
 
 
 # Link states, as shown to the user
@@ -80,22 +58,6 @@ def describe_error(e: Exception) -> str:
     return str(e) or type(e).__name__
 
 
-@dataclass
-class MoveResult:
-    ok: bool
-    height_mm: float | None
-    message: str = ""
-    not_nearby: bool = False
-
-
-def raw_to_mm(raw: int) -> float:
-    return BASE_HEIGHT_MM + raw / 10
-
-
-def mm_to_raw(mm: float) -> int:
-    return int(round((mm - BASE_HEIGHT_MM) * 10))
-
-
 class DeskController(QObject):
     """Thread-safe facade. Call the public methods from the Qt thread."""
 
@@ -105,20 +67,21 @@ class DeskController(QObject):
     connection_changed = Signal(bool, str)  # reachable, message
     not_nearby = Signal()  # the desk wasn't seen at all
     probe_finished = Signal(bool)  # light presence check: desk seen?
-    scan_finished = Signal(list)  # [(name, address)]
+    scan_finished = Signal(list)  # [FoundDesk]
     scan_failed = Signal(str)
     link_changed = Signal(str, str)  # link state, detail
 
-    def __init__(self, address: str = "", parent=None):
+    def __init__(self, address: str = "", driver_id: str = DEFAULT_DRIVER_ID, parent=None):
         super().__init__(parent)
         self.address = address
+        self.driver_id = driver_id
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, name="ble", daemon=True)
         self._thread.start()
         self._lock = asyncio.Lock()
         self._busy = False
         self.hold = True  # keep the connection open between operations
-        self._client: BleakClient | None = None
+        self._driver: DeskDriver | None = None  # of the open connection
         self.link = DISCONNECTED
 
     @property
@@ -144,9 +107,9 @@ class DeskController(QObject):
         self.hold = False
         self._submit(self._release_job())
 
-    def set_address(self, address: str) -> None:
-        if address != self.address:
-            self.address = address
+    def set_desk(self, address: str, driver_id: str) -> None:
+        if (address, driver_id) != (self.address, self.driver_id):
+            self.address, self.driver_id = address, driver_id
             self._submit(self._drop_job())
 
     def shutdown(self) -> None:
@@ -169,55 +132,80 @@ class DeskController(QObject):
         self.link_changed.emit(state, detail)
 
     def _on_disconnect(self, client: BleakClient) -> None:
-        if client is self._client:  # not one we let go of ourselves
-            self._client = None
+        if self._driver is not None and client is self._driver.client:  # not one we let go of ourselves
+            self._driver = None
             self._set_link(DISCONNECTED, "The connection to the desk was lost.")
 
-    async def _acquire(self) -> BleakClient:
-        """The open connection if it still answers, else a new one. Nothing has been written to the desk yet."""
-        client = self._client
-        if client is not None:
+    async def _acquire(self) -> DeskDriver:
+        """The open connection if it still answers, else a new one. The desk hasn't been told to move yet."""
+        driver = self._driver
+        if driver is not None:
             try:
-                if client.is_connected and client.address == self.address:
-                    await asyncio.wait_for(self._read(client), 5)
-                    return client
+                if (driver.client.is_connected and driver.client.address == self.address
+                        and driver.id == self.driver_id):
+                    await asyncio.wait_for(driver.read(), 5)
+                    return driver
             except Exception as e:  # noqa: BLE001
                 log.info("Open connection no longer answers: %s", type(e).__name__)
             await self._drop()
         self._set_link(CONNECTING)
-        client = None
+        driver = None
         try:
-            client = await self._connect()
-            await self._ensure_paired(client)
+            driver_type = driver_by_id(self.driver_id)
+            driver = driver_type(await self._connect(driver_type))
+            check_supported(driver)
+            await self._open(driver)
         except BaseException as e:
-            if client is not None:
-                await self._close(client)
+            if driver is not None:
+                await self._close(driver)
             if isinstance(e, DeskNotNearby):
                 self._set_link(NOT_VISIBLE, NOT_VISIBLE_HINT)
             elif isinstance(e, Exception):
                 self._set_link(PROBLEM, describe_error(e))
             raise
-        if not client.is_connected:
+        if not driver.client.is_connected:
             self._set_link(DISCONNECTED, "The connection to the desk was lost.")
             raise DeskError("The connection to the desk was lost.")
-        self._client = client
+        self._driver = driver
         self._set_link(CONNECTED)
-        return client
+        return driver
+
+    @staticmethod
+    async def _open(driver: DeskDriver) -> None:
+        """Open the driver and, where the desk needs it, wait for pairing.
+
+        macOS has no pairing API: the first protected access makes the system ask.
+        Wait long enough for the user to answer, before anything else is sent.
+        """
+        if not (IS_MAC and driver.needs_pairing):
+            await driver.open()
+            return
+        try:
+            await asyncio.wait_for(driver.open(), FIRST_READ_TIMEOUT_S)
+            await driver.read(timeout=FIRST_READ_TIMEOUT_S)
+        except Exception as e:  # noqa: BLE001
+            log.warning("First read failed (not paired?): %s %s", type(e).__name__, e)
+            raise DeskError(f"The desk isn't paired with this Mac. {pairing_hint(type(driver))}") from e
 
     async def _done(self) -> None:
-        if not self.hold and self._client is not None:
+        if not self.hold and self._driver is not None:
             await self._drop()
             self._set_link(DISCONNECTED)
 
     async def _drop(self) -> None:
-        client, self._client = self._client, None
-        if client is not None:
-            await self._close(client)
+        driver, self._driver = self._driver, None
+        if driver is not None:
+            await self._close(driver)
 
     @staticmethod
-    async def _close(client: BleakClient) -> None:
+    async def _close(driver: DeskDriver) -> None:
         try:
-            await client.disconnect()
+            if driver.client.is_connected:
+                await driver.close()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Driver close failed: %s", e)
+        try:
+            await driver.client.disconnect()
         except Exception as e:  # noqa: BLE001
             log.warning("Disconnect failed: %s", e)
 
@@ -232,7 +220,7 @@ class DeskController(QObject):
             await self._drop()
             self._set_link(DISCONNECTED)
 
-    async def _connect(self) -> BleakClient:
+    async def _connect(self, driver_type: type[DeskDriver]) -> BleakClient:
         if not self.address:
             raise DeskError("No desk selected. Open Settings and scan for your desk.")
         device = None
@@ -254,39 +242,18 @@ class DeskController(QObject):
                 await asyncio.sleep(1.0)
         raise DeskError(
             "Can't connect to the desk. Is the phone app or another computer connected to it?"
-            + (f" If it isn't paired with this Mac yet: {PAIRING_HINT}" if IS_MAC
+            + (f" If it isn't paired with this Mac yet: {pairing_hint(driver_type)}" if IS_MAC and driver_type.needs_pairing
                else f" ({last_err})")
         )
-
-    @staticmethod
-    async def _ensure_paired(client: BleakClient) -> None:
-        """macOS has no pairing API: the first protected read makes the system ask.
-
-        Wait long enough for the user to answer, before anything else is sent.
-        """
-        if not IS_MAC:
-            return
-        try:
-            await client.read_gatt_char(HEIGHT_CHAR, timeout=FIRST_READ_TIMEOUT_S)
-        except Exception as e:  # noqa: BLE001
-            log.warning("First read failed (not paired?): %s %s", type(e).__name__, e)
-            raise DeskError(f"The desk isn't paired with this Mac. {PAIRING_HINT}") from e
-
-    @staticmethod
-    async def _read(client: BleakClient) -> tuple[int, int]:
-        raw = await client.read_gatt_char(HEIGHT_CHAR)
-        pos, speed = struct.unpack("<Hh", raw[:4])
-        return pos, speed
 
     async def _read_height_job(self) -> None:
         async with self._lock:
             try:
                 try:
-                    client = await self._acquire()
-                    pos, _ = await self._read(client)
+                    driver = await self._acquire()
+                    mm = (await driver.read()).height_mm
                 finally:
                     await self._done()
-                mm = raw_to_mm(pos)
                 self.connection_changed.emit(True, "")
                 self.height_read.emit(mm)
             except DeskNotNearby:
@@ -313,63 +280,11 @@ class DeskController(QObject):
             self.move_finished.emit(result)
 
     async def _move(self, target_mm: float) -> MoveResult:
-        client = await self._acquire()
+        driver = await self._acquire()
         self.connection_changed.emit(True, "")
-        last_pos = None
         try:
-            target = mm_to_raw(target_mm)
-            start, _ = await self._read(client)
-            last_pos = start
-            direction = 1 if target > start else -1
-            if abs(target - start) <= TARGET_TOLERANCE_MM * 10:
-                return MoveResult(True, raw_to_mm(start), "Already there")
-
-            await client.write_gatt_char(COMMAND_CHAR, CMD_WAKEUP)
-            await client.write_gatt_char(COMMAND_CHAR, CMD_STOP)
-
-            loop = asyncio.get_running_loop()
-            t0 = loop.time()
-            moved = False
-            best_dist = total = abs(target - start)
-            self.move_progress.emit(0.0)
-            while True:
-                now = loop.time()
-                if now - t0 > MOVE_TIMEOUT_S:
-                    return MoveResult(False, raw_to_mm(last_pos), "The move took too long, so it was stopped.")
-                await client.write_gatt_char(REFERENCE_INPUT_CHAR, struct.pack("<H", target))
-                await asyncio.sleep(POLL_INTERVAL_S)
-                pos, speed = await self._read(client)
-                last_pos = pos
-                dist = abs(target - pos)
-                self.move_progress.emit(max(0.0, min(1.0, 1 - dist / total)))
-
-                if dist <= TARGET_TOLERANCE_MM * 10 and speed == 0:
-                    return MoveResult(True, raw_to_mm(pos))
-
-                if speed != 0:
-                    moved = True
-                    if (speed > 0) != (direction > 0):
-                        return MoveResult(False, raw_to_mm(pos),
-                                          "The desk moved the other way (panel pressed?), so the move was cancelled.")
-
-                if dist > best_dist + 50:  # drifted >5 mm away from target
-                    return MoveResult(False, raw_to_mm(pos),
-                                      "The desk moved away from the target, so the move was cancelled.")
-                best_dist = min(best_dist, dist)
-
-                if not moved and now - t0 > START_TIMEOUT_S:
-                    return MoveResult(False, raw_to_mm(pos), "The desk didn't start moving.")
-                if moved and speed == 0:
-                    return MoveResult(False, raw_to_mm(pos),
-                                      "The desk stopped before reaching the target. "
-                                      "Something may be in the way, so it wasn't retried.")
+            return await safe_move(driver, target_mm, self.move_progress.emit, self.height_read.emit)
         finally:
-            try:
-                await client.write_gatt_char(COMMAND_CHAR, CMD_STOP)
-            except Exception:  # noqa: BLE001
-                log.warning("Could not send STOP")
-            if last_pos is not None:
-                self.height_read.emit(raw_to_mm(last_pos))
             await self._done()
 
     async def _probe_job(self) -> None:
@@ -388,10 +303,10 @@ class DeskController(QObject):
             try:
                 results = await BleakScanner.discover(timeout=8.0, return_adv=True)
                 for dev, adv in results.values():
-                    uuids = [u.lower() for u in adv.service_uuids]
                     name = dev.name or adv.local_name or ""
-                    if LINAK_CONTROL_SERVICE in uuids or name.lower().startswith("desk"):
-                        found.append((name or dev.address, dev.address))
+                    driver = identify(name, adv.service_uuids)
+                    if driver is not None:
+                        found.append(FoundDesk(name or dev.address, dev.address, driver.id))
             except Exception as e:  # noqa: BLE001
                 log.warning("Scan failed: %s", e)
                 self.scan_failed.emit(describe_error(e))

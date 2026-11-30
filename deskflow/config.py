@@ -8,6 +8,8 @@ import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .desks import DEFAULT_DRIVER_ID
+
 APP_NAME = "Deskflow"
 IS_MAC = sys.platform == "darwin"
 if IS_MAC:
@@ -18,9 +20,6 @@ CONFIG_PATH = APP_DIR / "config.json"
 STATE_PATH = APP_DIR / "state.json"
 LOG_PATH = APP_DIR / "deskflow.log"
 
-MIN_HEIGHT_MM = 620
-MAX_HEIGHT_MM = 1270
-
 log = logging.getLogger(__name__)
 
 
@@ -29,6 +28,7 @@ class Settings:
     # Desk
     desk_address: str = ""
     desk_name: str = ""
+    desk_driver: str = DEFAULT_DRIVER_ID
     sit_height_mm: int = 780
     stand_height_mm: int = 1100
 

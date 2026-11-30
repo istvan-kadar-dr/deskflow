@@ -11,8 +11,9 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CheckBox, ComboBox, FluentI
                             SubtitleLabel, SwitchButton, TimePicker, TransparentToolButton, isDarkTheme)
 
 from . import icons
-from .config import IS_MAC, MAX_HEIGHT_MM, MIN_HEIGHT_MM, Settings
+from .config import IS_MAC, Settings
 from .desk import CONNECTED, CONNECTING, NOT_VISIBLE, PAIRING_HINT, PROBLEM
+from .desks import DEFAULT_DRIVER_ID, DRIVERS, DeskError, FoundDesk, driver_by_id
 from .scheduler import ALIGN_STEP_MIN, align_fits
 
 INTERVALS = [("Every 30 min", 30), ("Every 60 min", 60), ("Custom", None)]
@@ -115,7 +116,7 @@ class SettingsWindow(QWidget):
         self.setWindowIcon(icons.app_icon())
         self.resize(640, 760)
         self._settings = settings
-        self._found: list[tuple[str, str]] = []
+        self._found: list[FoundDesk] = []
         self._current_height: float | None = None
         self._link_action = "connect"
 
@@ -152,10 +153,11 @@ class SettingsWindow(QWidget):
         self.refresh_btn = PushButton("Read")
         desk.row("Current height", "Move the desk with its panel, then pick Use current below",
                  self.height_label, self.refresh_btn)
-        self.sit_spin = _spin(MIN_HEIGHT_MM, MAX_HEIGHT_MM, " mm", 5)
+        lo, hi = DRIVERS[0].min_height_mm, DRIVERS[0].max_height_mm
+        self.sit_spin = _spin(lo, hi, " mm", 5)
         self.sit_use = PushButton("Use current")
         desk.row("Sitting height", "", self.sit_spin, self.sit_use)
-        self.stand_spin = _spin(MIN_HEIGHT_MM, MAX_HEIGHT_MM, " mm", 5)
+        self.stand_spin = _spin(lo, hi, " mm", 5)
         self.stand_use = PushButton("Use current")
         desk.row("Standing height", "", self.stand_spin, self.stand_use)
         self.test_sit_btn = PushButton("Sit")
@@ -217,8 +219,8 @@ class SettingsWindow(QWidget):
         gen.row("Open at login" if IS_MAC else "Start with Windows", "", self.autostart_switch)
         col.addWidget(gen)
 
-        about = CaptionLabel("For IKEA IDÅSEN and other LINAK Bluetooth desks.\n"
-                             "Unofficial app, not affiliated with IKEA or LINAK.")
+        about = CaptionLabel("For " + ", ".join(d.label for d in DRIVERS) + ".\n"
+                             "Unofficial app, not affiliated with any desk maker.")
         about.setTextColor("#6b6b6b", "#a8a8a8")
         col.addWidget(about)
         col.addStretch(1)
@@ -244,6 +246,7 @@ class SettingsWindow(QWidget):
         self.mode_combo.currentIndexChanged.connect(self._sync_visibility)
         self.away_switch.checkedChanged.connect(self._sync_visibility)
         self.work_switch.checkedChanged.connect(self._sync_visibility)
+        self.desk_combo.currentIndexChanged.connect(self._sync_range)
         self.scan_btn.clicked.connect(self._scan)
         self.refresh_btn.clicked.connect(self.request_height.emit)
         self.link_btn.clicked.connect(self._toggle_link)
@@ -271,11 +274,12 @@ class SettingsWindow(QWidget):
         self._settings = s
         self.desk_combo.clear()
         if s.desk_address:
-            self._found = [(s.desk_name or s.desk_address, s.desk_address)]
-            self.desk_combo.addItem(self._found[0][0])
+            self._found = [FoundDesk(s.desk_name or s.desk_address, s.desk_address, s.desk_driver)]
+            self.desk_combo.addItem(self._found[0].name)
         else:
             self._found = []
             self.desk_combo.addItem("No desk selected")
+        self._sync_range()
         self.sit_spin.setValue(s.sit_height_mm)
         self.stand_spin.setValue(s.stand_height_mm)
         if s.sit_minutes == s.stand_minutes and s.sit_minutes in (30, 60):
@@ -301,10 +305,10 @@ class SettingsWindow(QWidget):
     def _collect(self) -> Settings:
         interval = INTERVALS[self.interval_combo.currentIndex()][1]
         idx = self.desk_combo.currentIndex()
-        name, addr = self._found[idx] if 0 <= idx < len(self._found) else ("", "")
+        desk = self._found[idx] if 0 <= idx < len(self._found) else FoundDesk("", "", DEFAULT_DRIVER_ID)
         return replace(
             self._settings,
-            desk_name=name, desk_address=addr,
+            desk_name=desk.name, desk_address=desk.address, desk_driver=desk.driver_id,
             sit_height_mm=self.sit_spin.value(), stand_height_mm=self.stand_spin.value(),
             sit_minutes=interval or self.sit_min.value(),
             stand_minutes=interval or self.stand_min.value(),
@@ -371,8 +375,9 @@ class SettingsWindow(QWidget):
         self.desk_combo.clear()
         self._found = list(found)
         if found:
-            self.desk_combo.addItems([n for n, _ in found])
+            self.desk_combo.addItems([d.name for d in found])
             self.desk_combo.setCurrentIndex(0)
+            self._sync_range()
         else:
             self.desk_combo.addItem("No desk found")
             InfoBar.warning("No desk found", PAIRING_HINT, parent=self, duration=10_000)
@@ -382,6 +387,17 @@ class SettingsWindow(QWidget):
         self.scan_btn.setEnabled(False)
         self.scan_btn.setText("Searching…")
         self.request_scan.emit()
+
+    def _sync_range(self, *_):
+        """Limit the heights to what the chosen desk can reach."""
+        idx = self.desk_combo.currentIndex()
+        try:
+            driver = driver_by_id(self._found[idx].driver_id if 0 <= idx < len(self._found) else DEFAULT_DRIVER_ID)
+        except DeskError:
+            return
+        for spin in (self.sit_spin, self.stand_spin):
+            spin.lo, spin.hi = driver.min_height_mm, driver.max_height_mm
+            spin.setValue(spin.value())
 
     def _use_current(self, spin: NumberBox):
         if self._current_height is None:

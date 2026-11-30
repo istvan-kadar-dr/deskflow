@@ -11,7 +11,8 @@
   <a href="#install-on-macos">macOS</a> ·
   <a href="#set-your-heights">First setup</a> ·
   <a href="#safety-first">Safety</a> ·
-  <a href="#troubleshooting">Troubleshooting</a>
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="#add-your-desk">Add your desk</a>
 </p>
 
 <p align="center">
@@ -74,7 +75,10 @@ A desk that moves by itself must never force anything. Deskflow:
   - moves the wrong way (for example you pressed the panel),
   - takes too long,
 - **never retries** a failed move. It pauses automatic switching until you choose *Resume* in the menu,
-- always sends a **stop** command at the end of a move.
+- always sends a **stop** command at the end of a move,
+- never goes outside the height range of your type of desk.
+
+These rules are the same for every desk. A [driver](#add-your-desk) can't switch them off.
 
 Pressing the desk panel during a move stops it. Still, keep the space under and above the desk clear, and don't rely on Deskflow near children or pets.
 
@@ -82,7 +86,17 @@ Pressing the desk panel during a move stops it. Still, keep the space under and 
 
 ## Compatibility
 
-Deskflow is built for desks with a **LINAK Bluetooth controller**. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS.
+Deskflow currently supports desks with a **LINAK Bluetooth controller**, such as the IKEA IDÅSEN. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS.
+
+There is no common Bluetooth language for standing desks: nearly every maker has its own. But only one small file in Deskflow knows about LINAK, so **you can [add your own desk](#add-your-desk)**.
+
+| Desk | Works? |
+|---|---|
+| IKEA IDÅSEN | Yes, tested |
+| Other desks with a LINAK DPG1C panel | Probably, not tested |
+| Other LINAK panels | Unknown, they may expect a different start |
+| Other Bluetooth desks | Not yet, they need a [driver](#add-your-desk) |
+| Desks without Bluetooth | No |
 
 ### Tested with
 
@@ -99,9 +113,9 @@ Deskflow has been tested with a real **IKEA IDÅSEN** sit/stand desk.
 | Windows | Windows 11, built-in Bluetooth LE, Python 3.12, Bleak 3.1, PySide6 6.12 |
 | macOS | macOS 26.3 on a MacBook Air (M1), Python 3.14, Bleak 3.1, PySide6 6.12 |
 
-Intel Macs and older macOS versions haven't been tested. Other LINAK DPG1C desks will most likely work too, but haven't been tested yet either. If you try one, please open an issue and share how it went.
+Intel Macs and older macOS versions haven't been tested. If you try another desk, please open an issue and share how it went.
 
-> Unofficial app. Not affiliated with, endorsed by or connected to IKEA or LINAK.
+> Unofficial app. Not affiliated with, endorsed by or connected to IKEA, LINAK or any other desk maker.
 
 <details>
 <summary>Bluetooth details for the curious</summary>
@@ -230,20 +244,102 @@ pip install -r requirements.txt
 python -m deskflow
 ```
 
-Two scripts check the Bluetooth connection without the app:
+Three ways to test:
 
-- `test_connection.py` finds the desk and reads its height. It doesn't move the desk.
-- `test_move.py` raises the desk by 5 cm and lowers it again, after a 5-second countdown.
+- `python -m unittest` checks the safety rules and the drivers. It needs no desk.
+- `python test_connection.py` finds the desk and reads its height. It doesn't move the desk.
+- `python test_move.py` raises the desk by 5 cm and lowers it again, after a 5-second countdown.
 
-| File | What it does |
+Quit Deskflow before the last two, because the desk accepts only one connection.
+
+### How it's built
+
+Deskflow has three layers. Only the bottom one depends on the type of desk.
+
+```mermaid
+flowchart TD
+    A["<b>App</b><br>app.py, scheduler.py, popup.py, settings_window.py<br>When to move, and everything you see"]
+    B["<b>Connection and safety</b><br>desk.py, safe_move.py<br>Connect, hold, pair, move step by step, give up when something is wrong"]
+    C["<b>Driver, one per type of desk</b><br>desks/linak.py, desks/your_desk.py<br>Which Bluetooth bytes mean read, go and stop"]
+    A --> B --> C
+```
+
+| File | What it does | Depends on the desk? |
+|---|---|---|
+| `deskflow/app.py` | Tray / menu bar app; ties everything together | No |
+| `deskflow/scheduler.py` | When to switch, and whether you're at the computer | No |
+| `deskflow/popup.py`, `settings_window.py`, `tips.py`, `icons.py` | Everything you see | No |
+| `deskflow/desk.py` | Bluetooth connection, Connect / Disconnect, pairing | No |
+| `deskflow/safe_move.py` | Moves a desk, with all the safety checks | No |
+| `deskflow/desks/base.py` | What a driver has to provide | No |
+| `deskflow/desks/__init__.py` | The list of drivers | One line per desk |
+| **`deskflow/desks/linak.py`** | **LINAK / IKEA IDÅSEN driver** | **Yes** |
+| `deskflow/desks/_template.py` | Starting point for a new driver | – |
+| `deskflow/macos.py`, `autostart.py` | What differs between Windows and macOS | No |
+| `packaging/macos/` | Builds `Deskflow.app` with PyInstaller | No |
+
+## Add your desk
+
+You write one file and add one line. The schedule, the popup, the settings, the connection and the safety checks come for free.
+
+**1. Find out how your desk talks**
+
+List what it offers over Bluetooth (read-only, nothing moves):
+
+```bash
+python test_connection.py                        # see the names of nearby devices
+python test_connection.py --inspect "My Desk"    # list its services and characteristics
+```
+
+What the bytes mean is usually the hard part. Search for the brand together with *Bluetooth protocol* or *Home Assistant*: many desks have already been worked out. Check the licence before you copy code, and compare with what the panel shows. You need to know how to **read the height**, **make it go** and **stop it**.
+
+**2. Write the driver**
+
+Copy `deskflow/desks/_template.py` to, say, `deskflow/desks/mydesk.py` and fill in:
+
+| Part | What it's for |
 |---|---|
-| `deskflow/app.py` | Tray / menu bar app; ties everything together |
-| `deskflow/desk.py` | Bluetooth control and the safety checks during a move |
-| `deskflow/scheduler.py` | When to switch, and whether you're at the computer |
-| `deskflow/popup.py`, `deskflow/settings_window.py` | The popup and the settings window |
-| `deskflow/macos.py` | macOS only: idle time, screen lock, menu bar app behaviour |
-| `deskflow/autostart.py` | Start at login on both systems |
-| `packaging/macos/` | Builds `Deskflow.app` with PyInstaller |
+| `id`, `label` | Internal name (never change it later) and the name people see |
+| `min_height_mm`, `max_height_mm` | The real range. Deskflow refuses to go outside it |
+| `service_uuids`, `matches_name()` | How to recognise the desk while searching. Be specific with names, so other devices don't match |
+| `required_characteristics` | Checked after connecting. If one is missing, the device is refused |
+| `needs_pairing`, `pairing_hint` | Whether reading needs pairing, and what to tell the user |
+| `open()`, `close()` | Optional, for example to subscribe to height notifications |
+| `read()` | Current height in mm above the floor, and speed (0 still, + up, − down). Always fresh |
+| `prepare_move()` | Optional, for example to wake the desk up |
+| `drive()` | Keep going towards the target. Called about 5 times a second |
+| `stop()` | Stop right away. Always called at the end |
+| `tolerance_mm`, `…_timeout_s` | Adjust only if the desk needs it |
+
+There are two kinds of desk:
+
+- **It accepts a target height** (like LINAK): `drive()` sends the target. See `linak.py`, it's about 50 lines.
+- **It only knows up, down and stop:** `drive()` sends up or down, and stops a little before the target, because the desk coasts. The template shows this. Measure how far yours coasts.
+
+**3. Add it to the list** in `deskflow/desks/__init__.py`:
+
+```python
+from .mydesk import MyDesk
+
+DRIVERS: list[type[DeskDriver]] = [LinakDesk, MyDesk]
+```
+
+**4. Test, in this order**
+
+1. `python -m unittest` checks that the driver is complete.
+2. `python test_connection.py`: does the height match a tape measure?
+3. Clear the space around the desk, put it at mid-height, keep a hand on the panel, then run `python test_move.py`.
+4. During a move, **press the panel**, and in another one **switch off Bluetooth**. The desk must stop both times.
+5. Use the app in *Remind me only* mode for a few days before you let it move by itself.
+
+**Rules for a driver**
+
+- **Never hide a lost desk.** If `read()` gets no answer it must fail, not repeat the last height. The safety checks rely on it.
+- **Prefer a command that runs out.** The desk should stop by itself when `drive()` isn't repeated, in case the computer crashes. If yours keeps going until it's told to stop, don't use it for automatic moves.
+- **Don't move in `open()` or `read()`.** They also run when nobody expects a move.
+- **Don't loosen the limits to make an error go away.** Find out why the desk does that first.
+
+Works? Please open a pull request with the desk, the panel and what you tested. Only desks tried on real hardware go on the list.
 
 ## License
 

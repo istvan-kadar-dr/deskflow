@@ -1,38 +1,52 @@
-"""Read-only connection test for an IKEA IDÅSEN / LINAK desk. Does NOT move the desk."""
+"""Read-only connection test. Does NOT move the desk.
+
+    python test_connection.py                  find a supported desk and read its height
+    python test_connection.py --inspect NAME   list what a device offers (to write a driver for it)
+"""
+import argparse
 import asyncio
-import struct
 
 from bleak import BleakClient, BleakScanner
 
-LINAK_CONTROL_SERVICE = "99fa0001-338a-1024-8a49-009c0215f78a"
-HEIGHT_CHAR = "99fa0021-338a-1024-8a49-009c0215f78a"
-BASE_HEIGHT_MM = 620  # IDÅSEN minimum height; raw value is offset from this in 0.1 mm
+from deskflow.desks import check_supported, identify
 
 
-async def main():
+async def main(inspect: str | None):
     print("Scanning for BLE devices (10 s)...")
     found = await BleakScanner.discover(timeout=10.0, return_adv=True)
-    desk = None
+    chosen = driver_type = None
     for dev, adv in found.values():
-        uuids = [u.lower() for u in adv.service_uuids]
         name = dev.name or adv.local_name or ""
-        is_desk = LINAK_CONTROL_SERVICE in uuids or "desk" in name.lower()
-        if name or is_desk:
-            print(f"  {dev.address}  rssi={adv.rssi:>4}  {name}{'   <-- DESK' if is_desk else ''}")
-        if is_desk and desk is None:
-            desk = dev
+        driver = identify(name, adv.service_uuids)
+        if name or driver:
+            print(f"  {dev.address}  rssi={adv.rssi:>4}  {name}{f'   <-- {driver.label}' if driver else ''}")
+        wanted = inspect.lower() in (name.lower(), dev.address.lower()) if inspect else driver is not None
+        if wanted and chosen is None:
+            chosen, driver_type = dev, driver
 
-    if desk is None:
-        print("\nNo desk found. Is the phone app disconnected? Try pressing the desk's BT button.")
+    if chosen is None:
+        print("\nNot found. Is another device connected to it? Try pressing the desk's Bluetooth button.")
         return
 
-    print(f"\nConnecting to {desk.name} ({desk.address})...")
-    async with BleakClient(desk, timeout=20.0) as client:
-        print("Connected:", client.is_connected)
-        raw = await client.read_gatt_char(HEIGHT_CHAR)
-        pos, speed = struct.unpack("<Hh", raw[:4])
-        print(f"Current height: {BASE_HEIGHT_MM + pos / 10:.1f} mm  (raw={pos}, speed={speed})")
+    print(f"\nConnecting to {chosen.name} ({chosen.address})...")
+    async with BleakClient(chosen, timeout=20.0) as client:
+        if inspect:
+            for service in client.services:
+                print(f"service {service.uuid}  {service.description}")
+                for char in service.characteristics:
+                    print(f"    {char.uuid}  {', '.join(char.properties)}")
+            return
+        driver = driver_type(client)
+        check_supported(driver)
+        await driver.open()
+        try:
+            now = await driver.read(timeout=40)  # time to accept a pairing dialog
+        finally:
+            await driver.close()
+        print(f"Current height: {now.height_mm:.1f} mm  (speed={now.speed})")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--inspect", metavar="NAME", help="name or address of any Bluetooth LE device")
+    asyncio.run(main(parser.parse_args().inspect))

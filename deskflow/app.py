@@ -12,8 +12,9 @@ from qfluentwidgets import Action, FluentIcon, SystemTrayMenu, Theme, setFontFam
 
 from . import autostart, icons
 from .config import APP_DIR, IS_MAC, LOG_PATH, Settings, load_runtime_state, save_runtime_state
-from .desk import (CONNECTED, CONNECTING, NOT_VISIBLE, PROBLEM, DeskController, MoveResult)
+from .desk import CONNECTED, CONNECTING, NOT_VISIBLE, PROBLEM, DeskController
 from .popup import SwitchPopup
+from .safe_move import MoveResult
 from .scheduler import (SIT, STAND, duration_for, next_switch, other, state_for_height, user_is_away,
                         within_working_hours)
 from .settings_window import SettingsWindow
@@ -69,7 +70,7 @@ class DeskflowApp(QObject):
         self.probe_timer = QTimer(self)
         self.probe_timer.setInterval(PROBE_MS)
 
-        self.desk = DeskController(self.s.desk_address)
+        self.desk = DeskController(self.s.desk_address, self.s.desk_driver)
         self.popup = SwitchPopup()
         self.settings_win = SettingsWindow(self.s)
 
@@ -502,9 +503,10 @@ class DeskflowApp(QObject):
             return
         self._first_scan = False
         if len(found) >= 1:
-            self.s.desk_name, self.s.desk_address = found[0]
+            d = found[0]
+            self.s.desk_name, self.s.desk_address, self.s.desk_driver = d.name, d.address, d.driver_id
             self.s.save()
-            self.desk.set_address(self.s.desk_address)
+            self.desk.set_desk(self.s.desk_address, self.s.desk_driver)
             self.tray.showMessage("Deskflow", f"Connected to {self.s.desk_name}.",
                                   QSystemTrayIcon.MessageIcon.Information, 5000)
             self.desk.read_height()
@@ -635,7 +637,7 @@ class DeskflowApp(QObject):
         autostart_changed = s.start_with_windows != self.s.start_with_windows
         self.s = s
         s.save()
-        self.desk.set_address(s.desk_address)
+        self.desk.set_desk(s.desk_address, s.desk_driver)
         if autostart_changed:
             autostart.set_enabled(s.start_with_windows)
         self._read_height()
