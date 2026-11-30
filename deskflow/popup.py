@@ -1,7 +1,7 @@
 """Countdown / reminder popup (bottom-right; top-right on macOS), with an optional healthy tip."""
 from __future__ import annotations
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QElapsedTimer, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (BodyLabel, CaptionLabel, FluentIcon, PrimaryPushButton, PushButton, StrongBodyLabel,
@@ -15,6 +15,7 @@ from .tips import Tip
 TEAL = "#1D9E75"
 RING = 56
 TIP_ICON = 44
+BAR_HEIGHT = 4
 
 
 class _Ring(QWidget):
@@ -194,6 +195,16 @@ class SwitchPopup(QWidget):
         self._life.setEndValue(0.0)
         self._life.valueChanged.connect(self._on_life)
         self._life.finished.connect(self.hide)
+        # The desk reports its position a few times a second; glide between the reports.
+        # Runs 0..1 between two stored ends.
+        self._glide = QVariantAnimation(self)
+        self._glide.setStartValue(0.0)
+        self._glide.setEndValue(1.0)
+        self._glide_from = self._glide_to = 0.0
+        self._glide.setEasingCurve(QEasingCurve.Type.Linear)
+        self._glide.valueChanged.connect(self._on_glide)
+        self._report_clock = QElapsedTimer()
+        self._report_gap = 250.0  # ms between reports, running average
         self._target = STAND
         self._tip: Tip | None = None
         self._mode = "ask"         # "ask" | "moving" | "message"
@@ -250,6 +261,8 @@ class SwitchPopup(QWidget):
         """Desk is moving. Keeps the current tip unless a new one is given."""
         self._timer.stop()
         self._life.stop()
+        self._glide.stop()
+        self._report_clock.invalidate()
         self._mode, self._bar = "moving", 0.0
         if tip is not None and tip is not self._tip:
             self._set_tip(tip, animate=True)
@@ -263,6 +276,7 @@ class SwitchPopup(QWidget):
     def show_message(self, title: str, text: str, close_after_ms: int = 6000, keep_tip: bool = False):
         self._timer.stop()
         self._life.stop()
+        self._glide.stop()
         self._mode = "message"
         if not keep_tip:
             self._set_tip(None)
@@ -277,9 +291,22 @@ class SwitchPopup(QWidget):
             self._life.start()
 
     def set_move_progress(self, fraction: float):
-        if self._mode == "moving":
-            self._bar = fraction
-            self.update()
+        if self._mode != "moving":
+            return
+        if self._report_clock.isValid():
+            gap = min(max(self._report_clock.restart(), 100), 800)
+            self._report_gap += 0.3 * (gap - self._report_gap)
+        else:
+            self._report_clock.start()
+        shown = self._bar or 0.0
+        self._glide.blockSignals(True)  # restarting emits values from the previous run, which would jump
+        self._glide.stop()
+        self._glide_from = shown
+        self._glide_to = max(shown, fraction)  # never backwards
+        # A bit longer than the usual gap, so it's still moving when the next report arrives.
+        self._glide.setDuration(int(self._report_gap * 1.3))
+        self._glide.start()
+        self._glide.blockSignals(False)
 
     @property
     def moving(self) -> bool:
@@ -289,6 +316,7 @@ class SwitchPopup(QWidget):
         """Close without emitting anything; also stops a running countdown."""
         self._timer.stop()
         self._life.stop()
+        self._glide.stop()
         self.hide()
 
     def clear_tip(self):
@@ -313,8 +341,15 @@ class SwitchPopup(QWidget):
         super().leaveEvent(e)
 
     def _on_life(self, v):
-        self._bar = float(v)
-        self.update()
+        self._set_bar(float(v))
+
+    def _on_glide(self, v):
+        if self._mode == "moving":
+            self._set_bar(self._glide_from + (self._glide_to - self._glide_from) * float(v))
+
+    def _set_bar(self, value: float):
+        self._bar = value
+        self.update(0, self.height() - BAR_HEIGHT - 1, self.width(), BAR_HEIGHT + 1)
 
     # ----- internals -----
     def _set_tip(self, tip: Tip | None, animate: bool = False):
@@ -381,7 +416,7 @@ class SwitchPopup(QWidget):
         if self._bar is not None:
             p.save()
             p.setClipPath(path)
-            h = 4
+            h = BAR_HEIGHT
             track = QRectF(0, self.height() - h, self.width(), h)
             p.fillRect(track, QColor(255, 255, 255, 25) if dark else QColor(0, 0, 0, 18))
             p.fillRect(QRectF(0, self.height() - h, self.width() * self._bar, h), self.ring.color)

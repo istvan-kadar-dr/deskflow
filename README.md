@@ -39,7 +39,7 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
    | <img src="docs/popup-countdown.png" alt="Countdown popup" width="360"> | <img src="docs/popup-reminder.png" alt="Reminder popup" width="360"> |
    | Counts down, then moves the desk. *Go now*, *+5 min* or *Cancel*. | Only asks. The desk moves when you click. |
 
-3. The desk moves to your saved sitting or standing height, and the next switch is scheduled.
+3. The desk moves to your saved sitting or standing height, with a progress bar to follow along, and the next switch is scheduled.
 
 ## Features
 
@@ -47,6 +47,7 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
 - **Clock alignment:** optionally switch only on full or half hours.
 - **Automatic or reminder mode:** let the desk move by itself, or just get nudged.
 - **Healthy tips:** every switch comes with a friendly, colorful nudge: drink some water, look out the window for 20 seconds, do 5 squats ("nobody is watching, probably"), roll your shoulders, take three deep breaths. There are 35 tips, matched to whether you're standing up or sitting down, and they never repeat back to back. You can turn them off in Settings.
+- **Live progress:** while the desk moves, a bar along the bottom of the popup follows its real position and glides smoothly to the end.
 - **Smart pauses:**
   - It doesn't move while your computer is locked or idle, because nobody is at the desk.
   - Pause for an hour or until tomorrow from the menu.
@@ -61,26 +62,6 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
 | <img src="docs/settings.png" alt="Deskflow settings window on Windows" width="380"> | <img src="docs/macos-settings.png" alt="Deskflow settings window on macOS, in dark mode" width="380"> |
 
 The look follows the light or dark mode of your system.
-
-### Windows and macOS side by side
-
-The schedule, the settings and the safety rules are the same on both. The rest follows each system:
-
-| | Windows | macOS |
-|---|---|---|
-| Icon | System tray | Menu bar, no Dock icon |
-| Open Settings | Click the icon, or use its menu | Click the icon, then *Settings* |
-| Popup | Bottom-right | Top-right, on every Space |
-| Starts at login with | *Start with Windows* (registry Run key) | *Open at login* (LaunchAgent) |
-| Runs from | Python | `Deskflow.app`, built on your Mac |
-| Pairing | In Windows Bluetooth settings | macOS asks when Deskflow connects |
-| Settings and log | `%APPDATA%\Deskflow` | `~/Library/Application Support/Deskflow` |
-
-On macOS the icon is monochrome, like the others in the menu bar:
-
-<p align="center">
-  <img src="docs/macos-menu-bar-icons.png" alt="Menu bar icons: sitting, standing, paused, needs attention, desk not nearby" width="560">
-</p>
 
 ## Safety first
 
@@ -163,7 +144,7 @@ pip install -r requirements.txt
 pythonw run_deskflow.pyw
 ```
 
-Use `python -m deskflow` instead if you want to see a console.
+Use `python -m deskflow` instead if you want to see a console. Settings and the log are stored in `%APPDATA%\Deskflow`.
 
 Then [set your heights](#set-your-heights).
 
@@ -194,6 +175,14 @@ Allow Bluetooth when macOS asks. Deskflow then looks for the desk and connects t
 If you missed it, put the desk in pairing mode again and click **Read** in Deskflow's settings. If no desk was found, click **Find desk**, then **Save**.
 
 Then [set your heights](#set-your-heights).
+
+Deskflow lives in the menu bar, without a Dock icon. The icon shows what's going on:
+
+<p align="center">
+  <img src="docs/macos-menu-bar-icons.png" alt="Menu bar icons: sitting, standing, paused, needs attention, desk not nearby" width="560">
+</p>
+
+Settings and the log are stored in `~/Library/Application Support/Deskflow`.
 
 **Updating:** quit Deskflow from its menu, run `git pull`, then run `./packaging/macos/build.sh` again. macOS may ask for Bluetooth access again, because the app is only signed locally.
 
@@ -228,7 +217,7 @@ Deskflow keeps the desk connected while you're at the computer. Meanwhile other 
 | **macOS: Bluetooth access was denied** | Turn on Deskflow under *System Settings → Privacy & Security → Bluetooth*, then reopen it. |
 | **macOS: no icon in the menu bar** | With many icons, the notch can hide it. Quit a few other menu bar apps. |
 | **"Desk stopped", switching is paused** | Check that nothing is in the way, then choose *Resume* in the menu. |
-| **Something else** | Look in `deskflow.log` in the [settings folder](#windows-and-macos-side-by-side). It records each switch and why one was held back. |
+| **Something else** | Look in `deskflow.log` in the settings folder (`%APPDATA%\Deskflow` on Windows, `~/Library/Application Support/Deskflow` on macOS). It records each switch and why one was held back. |
 
 ## For developers
 
