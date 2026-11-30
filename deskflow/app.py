@@ -16,6 +16,7 @@ from .popup import SwitchPopup
 from .scheduler import (SIT, STAND, next_switch, other, state_for_height, user_is_away,
                         within_working_hours)
 from .settings_window import SettingsWindow
+from .tips import TipPicker
 
 log = logging.getLogger("deskflow")
 TICK_MS = 15_000
@@ -39,8 +40,10 @@ class DeskflowApp(QObject):
         self.prompt_open = False
         self.target: str | None = None
         self._first_scan = False
+        self.tips = TipPicker()
+        self.current_tip = None
 
-        self.desk = DeskController(self.s.desk_address)
+        self.desk =DeskController(self.s.desk_address)
         self.popup = SwitchPopup()
         self.settings_win = SettingsWindow(self.s)
 
@@ -216,21 +219,26 @@ class DeskflowApp(QObject):
         self._refresh_ui()
 
     # ----- prompting & moving -----
+    def _pick_tip(self, target: str):
+        self.current_tip = self.tips.pick(target) if self.s.show_tips else None
+        return self.current_tip
+
     def _prompt(self, target: str):
         self.target = target
         self.prompt_open = True
         minutes = int((datetime.now() - self.last_change).total_seconds() // 60)
-        self.popup.ask(target, self.s.mode == "auto", self.s.countdown_seconds, minutes)
+        self.popup.ask(target, self.s.mode == "auto", self.s.countdown_seconds, minutes,
+                       tip=self._pick_tip(target))
 
     def _on_go(self):
         target = self.target or other(self.state)
         height = self.s.stand_height_mm if target == STAND else self.s.sit_height_mm
         self._start_move(target, height)
 
-    def _start_move(self, target: str, height: int):
+    def _start_move(self, target: str, height: int, tip=None):
         self.target = target
         self.prompt_open = True
-        self.popup.show_moving(target)
+        self.popup.show_moving(target, tip)
         log.info("Moving to %s (%s mm)", target, height)
         self.desk.move_to(height)
 
@@ -238,6 +246,8 @@ class DeskflowApp(QObject):
         """Move requested from the settings window (uses the not-yet-saved heights)."""
         if self.desk.busy or self.prompt_open:
             return
+        self.current_tip = None
+        self.popup.clear_tip()
         self._start_move(target, height)
 
     def _on_move_finished(self, result: MoveResult):
@@ -245,11 +255,13 @@ class DeskflowApp(QObject):
         self.snooze_until = None
         target = self.target or other(self.state)
         self.target = None
+        tip, self.current_tip = self.current_tip, None
         if result.ok:
             self.state = target
             self.last_change = datetime.now()
             self.popup.show_message("You're standing now" if target == STAND else "You're sitting now",
-                                    f"Next switch at {self._due():%H:%M}", 4000)
+                                    f"Next switch at {self._due():%H:%M}",
+                                    15000 if tip else 4000, keep_tip=bool(tip))
         else:
             if result.height_mm is not None:
                 self.state = state_for_height(result.height_mm, self.s)
@@ -277,8 +289,9 @@ class DeskflowApp(QObject):
     def _switch_now(self):
         if self.desk.busy:
             return
-        self.target = other(self.state)
-        self._on_go()
+        target = other(self.state)
+        height = self.s.stand_height_mm if target == STAND else self.s.sit_height_mm
+        self._start_move(target, height, tip=self._pick_tip(target))
 
     # ----- pause / resume -----
     def _pause(self, delta: timedelta):

@@ -32,6 +32,7 @@ class Settings:
     align: str = "none"  # "none" | "half_hour" | "hour"
     mode: str = "auto"  # "auto" | "reminder"
     countdown_seconds: int = 10
+    show_tips: bool = True
 
     # Behaviour
     skip_when_away: bool = True

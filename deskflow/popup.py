@@ -1,16 +1,18 @@
-"""Bottom-right countdown / reminder popup."""
+"""Bottom-right countdown / reminder popup, with an optional healthy tip."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CaptionLabel, PrimaryPushButton, PushButton, StrongBodyLabel, isDarkTheme
 
 from . import icons
 from .scheduler import STAND
+from .tips import Tip
 
-TEAL = QColor("#1D9E75")
+TEAL = "#1D9E75"
 RING = 56
+TIP_ICON = 44
 
 
 class _Ring(QWidget):
@@ -22,6 +24,7 @@ class _Ring(QWidget):
         self.total = 10
         self.remaining: int | None = None
         self.state = STAND
+        self.color = QColor(TEAL)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -30,25 +33,102 @@ class _Ring(QWidget):
         r = QRectF(3, 3, RING - 6, RING - 6)
         if self.remaining is None:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#085041") if dark else QColor("#E1F5EE"))
+            fill = QColor(self.color)
+            fill.setAlpha(70 if dark else 38)
+            p.setBrush(fill)
             p.drawEllipse(r)
-            color = "#9FE1CB" if dark else "#0F6E56"
-            p.drawPixmap(13, 13, icons.glyph(self.state, color, 30))
+            glyph = self.color.lighter(140) if dark else self.color.darker(130)
+            p.drawPixmap(13, 13, icons.glyph(self.state, glyph.name(), 30))
             return
-        track = QPen(QColor(255, 255, 255, 40) if dark else QColor(0, 0, 0, 25), 4)
-        p.setPen(track)
+        p.setPen(QPen(QColor(255, 255, 255, 40) if dark else QColor(0, 0, 0, 25), 4))
         p.drawEllipse(r)
-        pen = QPen(TEAL, 4)
+        pen = QPen(self.color, 4)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
-        span = int(360 * 16 * self.remaining / max(self.total, 1))
-        p.drawArc(r, 90 * 16, span)
+        p.drawArc(r, 90 * 16, int(360 * 16 * self.remaining / max(self.total, 1)))
         p.setPen(QColor("#ffffff") if dark else QColor("#1a1a1a"))
         f = p.font()
         f.setPixelSize(18)
         f.setWeight(f.Weight.DemiBold)
         p.setFont(f)
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, str(self.remaining))
+
+
+class _TipIcon(QWidget):
+    """Emoji icon with a small pop-in bounce."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(TIP_ICON + 8, TIP_ICON + 8)
+        self._pix = QPixmap()
+        self._scale = 1.0
+        self._anim = QVariantAnimation(self)
+        self._anim.setStartValue(0.4)
+        self._anim.setEndValue(1.0)
+        self._anim.setDuration(450)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutBack)
+        self._anim.valueChanged.connect(self._on_value)
+
+    def set_icon(self, path: str):
+        self._pix = QPixmap(path)
+        self.update()
+
+    def pop(self):
+        self._anim.stop()
+        self._anim.start()
+
+    def _on_value(self, v):
+        self._scale = float(v)
+        self.update()
+
+    def paintEvent(self, _):
+        if self._pix.isNull():
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        size = TIP_ICON * self._scale
+        x = (self.width() - size) / 2
+        y = (self.height() - size) / 2
+        p.drawPixmap(QRectF(x, y, size, size), self._pix, QRectF(self._pix.rect()))
+
+
+class _TipStrip(QWidget):
+    """Rounded, category-coloured band with the tip icon and text."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.icon = _TipIcon(self)
+        self.text = BodyLabel(self)
+        self.text.setWordWrap(True)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(8, 6, 12, 6)
+        h.setSpacing(8)
+        h.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(self.text, 1)
+        self._tip: Tip | None = None
+
+    def set_tip(self, tip: Tip):
+        self._tip = tip
+        self.icon.set_icon(str(tip.icon_path))
+        self.text.setText(tip.text)
+        self._apply_colors()
+
+    def _apply_colors(self):
+        if not self._tip:
+            return
+        c = self._tip.cat
+        self.text.setTextColor(QColor(c.text_light), QColor(c.text_dark))
+        self.update()
+
+    def paintEvent(self, _):
+        if not self._tip:
+            return
+        c = self._tip.cat
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()), 10, 10)
+        p.fillPath(path, QColor(c.bg_dark if isDarkTheme() else c.bg_light))
 
 
 class SwitchPopup(QWidget):
@@ -61,12 +141,14 @@ class SwitchPopup(QWidget):
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setFixedWidth(360)
+        self.setFixedWidth(380)
 
         self.ring = _Ring(self)
         self.title = StrongBodyLabel(self)
         self.subtitle = CaptionLabel(self)
         self.subtitle.setWordWrap(True)
+        self.tip_strip = _TipStrip(self)
+        self.tip_strip.hide()
         self.go_btn = PrimaryPushButton(self)
         self.snooze_btn = PushButton("+5 min", self)
         self.cancel_btn = PushButton(self)
@@ -86,23 +168,30 @@ class SwitchPopup(QWidget):
         buttons.addWidget(self.cancel_btn)
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(14)
+        root.setSpacing(12)
         root.addLayout(top)
+        root.addWidget(self.tip_strip)
         root.addLayout(buttons)
 
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._tick)
+        self._close_timer = QTimer(self)
+        self._close_timer.setSingleShot(True)
+        self._close_timer.timeout.connect(self.hide)
         self._target = STAND
-        self._auto = True
+        self._tip: Tip | None = None
 
         self.go_btn.clicked.connect(self._on_go)
         self.snooze_btn.clicked.connect(lambda: self._finish(self.snooze))
         self.cancel_btn.clicked.connect(lambda: self._finish(self.dismiss))
 
     # ----- public -----
-    def ask(self, target: str, auto: bool, seconds: int, sat_minutes: int | None = None):
-        self._target, self._auto = target, auto
+    def ask(self, target: str, auto: bool, seconds: int, sat_minutes: int | None = None,
+            tip: Tip | None = None):
+        self._close_timer.stop()
+        self._target = target
+        self._set_tip(tip, animate=True)
         standing = target == STAND
         self.title.setText("Time to stand up" if standing else "Time to sit down")
         self.ring.state = target
@@ -122,8 +211,12 @@ class SwitchPopup(QWidget):
                                   else "Your desk is ready to switch.")
         self._show()
 
-    def show_moving(self, target: str):
+    def show_moving(self, target: str, tip: Tip | None = None):
+        """Desk is moving. Keeps the current tip unless a new one is given."""
         self._timer.stop()
+        self._close_timer.stop()
+        if tip is not None and tip is not self._tip:
+            self._set_tip(tip, animate=True)
         self.ring.remaining = None
         self.ring.state = target
         self.title.setText("Moving to standing position…" if target == STAND else "Moving to sitting position…")
@@ -131,17 +224,35 @@ class SwitchPopup(QWidget):
         self._set_buttons_visible(False)
         self._show()
 
-    def show_message(self, title: str, text: str, close_after_ms: int = 6000):
+    def show_message(self, title: str, text: str, close_after_ms: int = 6000, keep_tip: bool = False):
         self._timer.stop()
+        if not keep_tip:
+            self._set_tip(None)
         self.ring.remaining = None
         self.title.setText(title)
         self.subtitle.setText(text)
         self._set_buttons_visible(False)
         self._show()
         if close_after_ms:
-            QTimer.singleShot(close_after_ms, self.hide)
+            self._close_timer.start(close_after_ms)
+
+    def clear_tip(self):
+        self._set_tip(None)
 
     # ----- internals -----
+    def _set_tip(self, tip: Tip | None, animate: bool = False):
+        self._tip = tip
+        if tip is None:
+            self.tip_strip.hide()
+            self.ring.color = QColor(TEAL)
+        else:
+            self.tip_strip.set_tip(tip)
+            self.tip_strip.show()
+            self.ring.color = QColor(tip.cat.accent)
+            if animate:
+                self.tip_strip.icon.pop()
+        self.ring.update()
+
     def _update_countdown_text(self):
         pos = "standing" if self._target == STAND else "sitting"
         self.subtitle.setText(f"Desk moves to {pos} position in {self.ring.remaining} s")
@@ -169,6 +280,8 @@ class SwitchPopup(QWidget):
             b.setVisible(visible)
 
     def _show(self):
+        self.tip_strip._apply_colors()
+        self.layout().activate()
         self.adjustSize()
         screen = QGuiApplication.primaryScreen().availableGeometry()
         self.move(screen.right() - self.width() - 16, screen.bottom() - self.height() - 16)

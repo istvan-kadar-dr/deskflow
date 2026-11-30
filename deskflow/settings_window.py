@@ -170,6 +170,9 @@ class SettingsWindow(QWidget):
         sched.row("When it's time", "Move after a countdown, or just remind you", self.mode_combo)
         self.countdown_spin = _spin(5, 60, " s")
         self.countdown_row = sched.row("Countdown", "Time to cancel before the desk moves", self.countdown_spin)
+        self.tips_switch = SwitchButton()
+        sched.row("Healthy tips", "A friendly nudge with each switch: water, stretches, eye breaks",
+                  self.tips_switch)
         col.addWidget(sched)
 
         # --- Behaviour ---
@@ -250,6 +253,7 @@ class SettingsWindow(QWidget):
         self.align_combo.setCurrentIndex([v for _, v in ALIGNS].index(s.align) if s.align in [v for _, v in ALIGNS] else 0)
         self.mode_combo.setCurrentIndex(0 if s.mode == "auto" else 1)
         self.countdown_spin.setValue(s.countdown_seconds)
+        self.tips_switch.setChecked(s.show_tips)
         self.away_switch.setChecked(s.skip_when_away)
         self.away_min.setValue(s.away_idle_minutes)
         self.work_switch.setChecked(s.working_hours_enabled)
@@ -272,6 +276,7 @@ class SettingsWindow(QWidget):
             align=ALIGNS[self.align_combo.currentIndex()][1],
             mode=MODES[self.mode_combo.currentIndex()][1],
             countdown_seconds=self.countdown_spin.value(),
+            show_tips=self.tips_switch.isChecked(),
             skip_when_away=self.away_switch.isChecked(),
             away_idle_minutes=self.away_min.value(),
             working_hours_enabled=self.work_switch.isChecked(),

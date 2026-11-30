@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/popup-countdown.png" alt="Deskflow countdown popup: Time to stand up. Desk moves to standing position in 10 s" width="450">
+  <img src="docs/popup-tip.png" alt="Deskflow popup: Time to stand up, with a tip to balance on one leg for 15 seconds" width="470">
 </p>
 
 ---
@@ -37,6 +37,7 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
 - **Two positions, one rhythm:** your sitting and standing heights, switched every 30 or 60 minutes, or on a custom schedule with separate sitting and standing times (for example 45 min sitting and 15 min standing).
 - **Clock alignment:** optionally switch only on full or half hours.
 - **Automatic or reminder mode:** let the desk move by itself, or just get nudged.
+- **Healthy tips:** every switch comes with a friendly, colorful nudge: drink some water, look out the window for 20 seconds, do 5 squats ("nobody is watching, probably"), roll your shoulders, take three deep breaths. There are 35 tips, matched to whether you're standing up or sitting down, and they never repeat back to back. You can turn them off in Settings.
 - **Smart pauses:**
   - It doesn't move while your PC is locked or idle, because nobody is at the desk.
   - Pause for an hour or until tomorrow from the tray menu.
@@ -141,4 +142,4 @@ For checking the Bluetooth connection without the app:
 
 GPL-3.0. See [LICENSE](LICENSE).
 
-Built with [Bleak](https://github.com/hbldh/bleak) (Bluetooth LE), [PySide6](https://doc.qt.io/qtforpython/) and [PySide6-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets).
+Built with [Bleak](https://github.com/hbldh/bleak) (Bluetooth LE), [PySide6](https://doc.qt.io/qtforpython/) and [PySide6-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets). Tip icons are [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) (MIT, see `deskflow/assets/tips/LICENSE-fluentui-emoji.txt`).
