@@ -10,6 +10,7 @@ from pathlib import Path
 APP_NAME = "Deskflow"
 APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
 CONFIG_PATH = APP_DIR / "config.json"
+STATE_PATH = APP_DIR / "state.json"
 LOG_PATH = APP_DIR / "deskflow.log"
 
 MIN_HEIGHT_MM = 620
@@ -61,7 +62,26 @@ class Settings:
         return cls(**{k: v for k, v in data.items() if k in known})
 
     def save(self) -> None:
-        APP_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = CONFIG_PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
-        tmp.replace(CONFIG_PATH)
+        _write_json(CONFIG_PATH, asdict(self))
+
+
+def _write_json(path: Path, data: dict) -> None:
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def load_runtime_state() -> dict:
+    """Last known desk position and when it changed, so restarts keep the rhythm."""
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def save_runtime_state(state: str, last_change_iso: str) -> None:
+    try:
+        _write_json(STATE_PATH, {"state": state, "last_change": last_change_iso})
+    except Exception:  # noqa: BLE001
+        log.exception("Could not save runtime state")

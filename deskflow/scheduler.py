@@ -36,7 +36,16 @@ def align_up(t: datetime, align: str) -> datetime:
 
 
 def next_switch(last_change: datetime, state: str, s: Settings) -> datetime:
-    return align_up(last_change + duration_for(state, s), s.align)
+    """When the next switch is due.
+
+    With clock alignment, a little slack is allowed: a switch that finishes at
+    17:00:33 (or was snoozed to 17:05) must lead to 17:30, not jump to 18:00.
+    """
+    duration = duration_for(state, s)
+    if s.align == "none":
+        return last_change + duration
+    grace = min(timedelta(minutes=10), duration / 3)
+    return align_up(last_change + duration - grace, s.align)
 
 
 def _parse_hhmm(value: str) -> time:

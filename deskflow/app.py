@@ -10,10 +10,10 @@ from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from qfluentwidgets import Action, FluentIcon, SystemTrayMenu, Theme, setTheme, setThemeColor
 
 from . import autostart, icons
-from .config import APP_DIR, LOG_PATH, Settings
+from .config import APP_DIR, LOG_PATH, Settings, load_runtime_state, save_runtime_state
 from .desk import DeskController, MoveResult
 from .popup import SwitchPopup
-from .scheduler import (SIT, STAND, next_switch, other, state_for_height, user_is_away,
+from .scheduler import (SIT, STAND, duration_for, next_switch, other, state_for_height, user_is_away,
                         within_working_hours)
 from .settings_window import SettingsWindow
 from .tips import TipPicker
@@ -29,13 +29,20 @@ class DeskflowApp(QObject):
         self.app = app
         self.s = Settings.load()
 
-        self.state = SIT
-        self.last_change = datetime.now()
+        # Restore position and timer from the last run, so restarts keep the rhythm.
+        # Confirmed (or corrected) by the first height read in _on_height.
+        saved = load_runtime_state()
+        self.state = saved.get("state") if saved.get("state") in (SIT, STAND) else SIT
+        try:
+            self._last_change = datetime.fromisoformat(saved["last_change"])
+        except (KeyError, ValueError, TypeError):
+            self._last_change = datetime.now()
+        self._initial_read = True
         self.snooze_until: datetime | None = None
         self.paused_until: datetime | None = None
         self.blocked_reason: str | None = None  # set after a failed move; needs the user to resume
         self.reachable = True
-        self.was_away = False
+        self.away_since: datetime | None = None
         self.pending_check = False   # waiting for a height read before prompting
         self.prompt_open = False
         self.target: str | None = None
@@ -43,7 +50,7 @@ class DeskflowApp(QObject):
         self.tips = TipPicker()
         self.current_tip = None
 
-        self.desk =DeskController(self.s.desk_address)
+        self.desk = DeskController(self.s.desk_address)
         self.popup = SwitchPopup()
         self.settings_win = SettingsWindow(self.s)
 
@@ -143,11 +150,27 @@ class DeskflowApp(QObject):
         self.pause_day_action.setVisible(not paused)
 
     # ----- scheduling -----
+    @property
+    def last_change(self) -> datetime:
+        return self._last_change
+
+    @last_change.setter
+    def last_change(self, value: datetime):
+        self._last_change = value
+        save_runtime_state(self.state, value.isoformat(timespec="seconds"))
+        log.info("Now %s since %s; next switch due %s", self.state, f"{value:%H:%M:%S}",
+                 f"{self._due():%H:%M}")
+
     def _tick(self):
+        try:
+            self._tick_inner()
+        except Exception:  # noqa: BLE001 - never let the timer die silently
+            log.exception("Scheduler tick failed")
+
+    def _tick_inner(self):
         now = datetime.now()
-        if self.desk.busy or self.prompt_open or self.pending_check or self.blocked_reason:
-            return
-        if not self.s.desk_address:
+        if (self.desk.busy or self.prompt_open or self.pending_check or self.blocked_reason
+                or self._initial_read or not self.s.desk_address):
             return
         if self.paused_until:
             if now < self.paused_until:
@@ -155,22 +178,30 @@ class DeskflowApp(QObject):
             self.paused_until = None
             self.last_change = now
         if not within_working_hours(now, self.s):
-            self.last_change = now
-            self.snooze_until = None
+            if now - self.last_change > timedelta(minutes=10):  # keep the timer fresh, without log spam
+                self.snooze_until = None
+                self.last_change = now
             self._refresh_ui()
             return
         if user_is_away(self.s):
-            self.was_away = True
+            if self.away_since is None:
+                self.away_since = now
+                log.info("User away; holding switches")
             return
-        if self.was_away:
-            self.was_away = False
-            if now >= self._due():  # the switch time passed while away: start a fresh cycle
-                self.last_change = now
+        if self.away_since is not None:
+            away_for = now - self.away_since
+            self.away_since = None
+            log.info("User back after %d min", away_for.total_seconds() // 60)
+            # A long absence was a break in itself: start a fresh cycle instead of
+            # switching right away. After a short one, an overdue switch still happens.
+            if now >= self._due() and away_for >= duration_for(self.state, self.s):
                 self.snooze_until = None
+                self.last_change = now
                 self._refresh_ui()
                 return
         if now >= self._due():
             # Read the real height first, in case the desk was moved by hand.
+            log.info("Switch due (%s); checking desk height", f"{self._due():%H:%M}")
             self.pending_check = True
             self.desk.read_height()
         self._refresh_ui()
@@ -179,6 +210,21 @@ class DeskflowApp(QObject):
         if self.desk.busy or self.prompt_open:  # a move is in progress; its result decides the state
             return
         actual = state_for_height(mm, self.s)
+        if self._initial_read:
+            self._initial_read = False
+            # Only a real break (overnight, or hours with the PC off) resets the timer;
+            # otherwise an overdue switch is still made.
+            now = datetime.now()
+            stale = (now.date() != self.last_change.date()
+                     or now - self.last_change > duration_for(self.state, self.s) + timedelta(hours=2))
+            if actual != self.state or stale:
+                log.info("Startup: desk is %s (%.0f mm), starting a fresh cycle", actual, mm)
+                self.state = actual
+                self.last_change = datetime.now()
+            else:
+                log.info("Startup: desk is %s, keeping timer from %s", actual, f"{self.last_change:%H:%M:%S}")
+            self._refresh_ui()
+            return
         if self.pending_check:
             self.pending_check = False
             if actual != self.state:
@@ -198,6 +244,7 @@ class DeskflowApp(QObject):
         self.reachable = ok
         if not ok:
             self.pending_check = False
+            self._initial_read = False  # carry on with the restored state; retried when a switch is due
             if was:
                 self.tray.showMessage("Deskflow", message, QSystemTrayIcon.MessageIcon.Warning, 6000)
         self._refresh_ui()
