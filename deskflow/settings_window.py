@@ -12,10 +12,12 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CheckBox, ComboBox, FluentI
 
 from . import icons
 from .config import MAX_HEIGHT_MM, MIN_HEIGHT_MM, Settings
+from .scheduler import ALIGN_STEP_MIN, align_fits
 
 INTERVALS = [("Every 30 min", 30), ("Every 60 min", 60), ("Custom", None)]
 ALIGNS = [("Off", "none"), ("Full and half hours", "half_hour"), ("Full hours", "hour")]
 MODES = [("Move automatically", "auto"), ("Remind me only", "reminder")]
+ALIGN_HINT = "Switch only on full or half hours"
 
 
 class _Card(SimpleCardWidget):
@@ -35,11 +37,13 @@ class _Card(SimpleCardWidget):
         text = QVBoxLayout()
         text.setSpacing(0)
         text.addWidget(BodyLabel(title, w))
+        w.desc = None
         if desc:
             d = CaptionLabel(desc, w)
             d.setWordWrap(True)
             d.setTextColor("#6b6b6b", "#a8a8a8")
             text.addWidget(d)
+            w.desc = d
         h.addLayout(text, 1)
         for x in widgets:
             h.addWidget(x, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -53,6 +57,8 @@ class NumberBox(QWidget):
     Replaces qfluentwidgets.SpinBox, whose text is invisible on Qt 6.12
     (its stylesheet collapses the inner line edit to 1 px).
     """
+
+    valueChanged = Signal(int)
 
     def __init__(self, lo: int, hi: int, suffix: str, step: int = 1, parent=None):
         super().__init__(parent)
@@ -86,6 +92,7 @@ class NumberBox(QWidget):
     def setValue(self, v: int):
         self._value = max(self.lo, min(self.hi, int(v)))
         self.edit.setText(str(self._value))
+        self.valueChanged.emit(self._value)
 
 
 def _spin(lo: int, hi: int, suffix: str, step: int = 1) -> NumberBox:
@@ -163,7 +170,7 @@ class SettingsWindow(QWidget):
         self.align_combo = ComboBox()
         self.align_combo.addItems([t for t, _ in ALIGNS])
         self.align_combo.setMinimumWidth(190)
-        sched.row("Align to the clock", "Switch only on full or half hours", self.align_combo)
+        self.align_row = sched.row("Align to the clock", ALIGN_HINT, self.align_combo)
         self.mode_combo = ComboBox()
         self.mode_combo.addItems([t for t, _ in MODES])
         self.mode_combo.setMinimumWidth(190)
@@ -217,6 +224,9 @@ class SettingsWindow(QWidget):
 
         # wiring
         self.interval_combo.currentIndexChanged.connect(self._sync_visibility)
+        self.sit_min.valueChanged.connect(self._sync_align)
+        self.stand_min.valueChanged.connect(self._sync_align)
+        self.align_combo.currentIndexChanged.connect(self._on_align_chosen)
         self.mode_combo.currentIndexChanged.connect(self._sync_visibility)
         self.away_switch.checkedChanged.connect(self._sync_visibility)
         self.work_switch.checkedChanged.connect(self._sync_visibility)
@@ -234,6 +244,15 @@ class SettingsWindow(QWidget):
 
     # ----- data -----
     def load(self, s: Settings):
+        self._align_guard = self._loading = True
+        try:
+            self._load(s)
+        finally:
+            self._align_guard = self._loading = False
+        self._align_prev = self.align_combo.currentIndex()
+        self._sync_visibility()
+
+    def _load(self, s: Settings):
         self._settings = s
         self.desk_combo.clear()
         if s.desk_address:
@@ -328,6 +347,48 @@ class SettingsWindow(QWidget):
             return
         spin.setValue(int(round(self._current_height / 5) * 5))
 
+    def _minutes(self) -> tuple[int, int]:
+        interval = INTERVALS[self.interval_combo.currentIndex()][1]
+        if interval:
+            return interval, interval
+        return self.sit_min.value(), self.stand_min.value()
+
+    def _sync_align(self, *_):
+        """Grey out clock alignment when it can't fit the chosen times, and drop a choice that no longer fits."""
+        if getattr(self, "_loading", False):
+            return
+        sit, stand = self._minutes()
+        any_fits = any(align_fits(a, sit, stand) for _, a in ALIGNS[1:])
+        current = ALIGNS[self.align_combo.currentIndex()][1]
+        if not align_fits(current, sit, stand):
+            # Fall back to half hours if that still fits (e.g. 90/60 min), else off.
+            fallback = 1 if current == "hour" and align_fits("half_hour", sit, stand) else 0
+            self._set_align_silently(fallback)
+        self.align_combo.setEnabled(any_fits)
+        self.align_row.desc.setText(ALIGN_HINT if any_fits else
+                                    "Needs times in multiples of 30 min, so it's off for these times")
+
+    def _on_align_chosen(self, index: int):
+        if getattr(self, "_align_guard", False):
+            return
+        align = ALIGNS[index][1]
+        sit, stand = self._minutes()
+        if align_fits(align, sit, stand):
+            self._align_prev = index
+        else:
+            step = ALIGN_STEP_MIN[align]
+            prev = getattr(self, "_align_prev", 0)
+            self._set_align_silently(prev if align_fits(ALIGNS[prev][1], sit, stand) else 0)
+            InfoBar.warning("Doesn't fit your times",
+                            f"{ALIGNS[index][0]} needs sitting and standing times in multiples of {step} min.",
+                            parent=self, duration=4000)
+
+    def _set_align_silently(self, index: int):
+        self._align_guard = True
+        self.align_combo.setCurrentIndex(index)
+        self._align_guard = False
+        self._align_prev = index
+
     def _sync_visibility(self, *_):
         custom = INTERVALS[self.interval_combo.currentIndex()][1] is None
         self.sit_min_row.setVisible(custom)
@@ -337,6 +398,7 @@ class SettingsWindow(QWidget):
         work = self.work_switch.isChecked()
         self.work_time_row.setVisible(work)
         self.weekdays_row.setVisible(work)
+        self._sync_align()
 
     def _apply_theme(self):
         self.setStyleSheet("SettingsWindow{background:%s}" % ("#202020" if isDarkTheme() else "#f3f3f3"))

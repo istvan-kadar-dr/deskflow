@@ -35,6 +35,24 @@ def align_up(t: datetime, align: str) -> datetime:
     return midnight + timedelta(minutes=slots * step)
 
 
+ALIGN_STEP_MIN = {"half_hour": 30, "hour": 60}
+
+
+def align_fits(align: str, sit_minutes: int, stand_minutes: int) -> bool:
+    """Alignment only makes sense if both periods are whole multiples of the slot.
+
+    Otherwise e.g. 45/15 min with half-hour alignment silently becomes 60/30.
+    """
+    step = ALIGN_STEP_MIN.get(align)
+    if not step:
+        return True
+    return sit_minutes % step == 0 and stand_minutes % step == 0
+
+
+def effective_align(s: Settings) -> str:
+    return s.align if align_fits(s.align, s.sit_minutes, s.stand_minutes) else "none"
+
+
 def next_switch(last_change: datetime, state: str, s: Settings) -> datetime:
     """When the next switch is due.
 
@@ -42,10 +60,11 @@ def next_switch(last_change: datetime, state: str, s: Settings) -> datetime:
     17:00:33 (or was snoozed to 17:05) must lead to 17:30, not jump to 18:00.
     """
     duration = duration_for(state, s)
-    if s.align == "none":
+    align = effective_align(s)
+    if align == "none":
         return last_change + duration
     grace = min(timedelta(minutes=10), duration / 3)
-    return align_up(last_change + duration - grace, s.align)
+    return align_up(last_change + duration - grace, align)
 
 
 def _parse_hhmm(value: str) -> time:
