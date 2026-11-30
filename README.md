@@ -95,7 +95,7 @@ Pressing the desk panel during a move stops it. Still, keep the space under and 
 
 ## Compatibility
 
-Deskflow currently supports desks with a **LINAK Bluetooth controller**, such as the IKEA IDÅSEN. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS. The macOS download is for macOS 15 or newer on Apple silicon (M1 or later), and has only been tested on macOS 26 so far.
+Deskflow currently supports desks with a **LINAK Bluetooth controller**, such as the IKEA IDÅSEN. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS. The macOS download is for macOS 15 or newer on Apple silicon (M1 or later), and has been used with a desk on macOS 26. On macOS 15, automated builds check that the app starts.
 
 There is no common Bluetooth language for standing desks: nearly every maker has its own. But only one small file in Deskflow knows about LINAK, so **you can [add your own desk](#add-your-desk)**.
 
