@@ -1,10 +1,11 @@
 """Bottom-right countdown / reminder popup, with an optional healthy tip."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CaptionLabel, PrimaryPushButton, PushButton, StrongBodyLabel, isDarkTheme
+from qfluentwidgets import (BodyLabel, CaptionLabel, FluentIcon, PrimaryPushButton, PushButton, StrongBodyLabel,
+                            TransparentToolButton, isDarkTheme)
 
 from . import icons
 from .scheduler import STAND
@@ -152,6 +153,10 @@ class SwitchPopup(QWidget):
         self.go_btn = PrimaryPushButton(self)
         self.snooze_btn = PushButton("+5 min", self)
         self.cancel_btn = PushButton(self)
+        self.close_btn = TransparentToolButton(FluentIcon.CLOSE, self)
+        self.close_btn.setFixedSize(28, 28)
+        self.close_btn.setIconSize(QSize(10, 10))
+        self.close_btn.setToolTip("Close")
 
         text = QVBoxLayout()
         text.setSpacing(2)
@@ -161,13 +166,14 @@ class SwitchPopup(QWidget):
         top.setSpacing(14)
         top.addWidget(self.ring)
         top.addLayout(text, 1)
+        top.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         buttons.addWidget(self.go_btn, 1)
         buttons.addWidget(self.snooze_btn)
         buttons.addWidget(self.cancel_btn)
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
+        root.setContentsMargins(18, 16, 12, 18)
         root.setSpacing(12)
         root.addLayout(top)
         root.addWidget(self.tip_strip)
@@ -176,20 +182,27 @@ class SwitchPopup(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._tick)
-        self._close_timer = QTimer(self)
-        self._close_timer.setSingleShot(True)
-        self._close_timer.timeout.connect(self.hide)
+        # Remaining display time after a message; drives the draining bar.
+        self._life = QVariantAnimation(self)
+        self._life.setStartValue(1.0)
+        self._life.setEndValue(0.0)
+        self._life.valueChanged.connect(self._on_life)
+        self._life.finished.connect(self.hide)
         self._target = STAND
         self._tip: Tip | None = None
+        self._mode = "ask"         # "ask" | "moving" | "message"
+        self._bar: float | None = None  # 0..1, or None for no bar
 
         self.go_btn.clicked.connect(self._on_go)
         self.snooze_btn.clicked.connect(lambda: self._finish(self.snooze))
         self.cancel_btn.clicked.connect(lambda: self._finish(self.dismiss))
+        self.close_btn.clicked.connect(self._on_close)
 
     # ----- public -----
     def ask(self, target: str, auto: bool, seconds: int, sat_minutes: int | None = None,
             tip: Tip | None = None):
-        self._close_timer.stop()
+        self._life.stop()
+        self._mode, self._bar = "ask", None
         self._target = target
         self._set_tip(tip, animate=True)
         standing = target == STAND
@@ -214,7 +227,8 @@ class SwitchPopup(QWidget):
     def show_moving(self, target: str, tip: Tip | None = None):
         """Desk is moving. Keeps the current tip unless a new one is given."""
         self._timer.stop()
-        self._close_timer.stop()
+        self._life.stop()
+        self._mode, self._bar = "moving", 0.0
         if tip is not None and tip is not self._tip:
             self._set_tip(tip, animate=True)
         self.ring.remaining = None
@@ -226,18 +240,49 @@ class SwitchPopup(QWidget):
 
     def show_message(self, title: str, text: str, close_after_ms: int = 6000, keep_tip: bool = False):
         self._timer.stop()
+        self._life.stop()
+        self._mode = "message"
         if not keep_tip:
             self._set_tip(None)
         self.ring.remaining = None
         self.title.setText(title)
         self.subtitle.setText(text)
         self._set_buttons_visible(False)
+        self._bar = 1.0 if close_after_ms else None
         self._show()
         if close_after_ms:
-            self._close_timer.start(close_after_ms)
+            self._life.setDuration(close_after_ms)
+            self._life.start()
+
+    def set_move_progress(self, fraction: float):
+        if self._mode == "moving":
+            self._bar = fraction
+            self.update()
 
     def clear_tip(self):
         self._set_tip(None)
+
+    # ----- close button & hover -----
+    def _on_close(self):
+        if self._mode == "ask":
+            self._finish(self.dismiss)  # same as Cancel / Not now: the desk stays put
+        else:
+            self._life.stop()
+            self.hide()  # a move in progress carries on
+
+    def enterEvent(self, e):
+        if self._life.state() == QAbstractAnimation.State.Running:
+            self._life.pause()  # keep the message up while it's being read
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        if self._life.state() == QAbstractAnimation.State.Paused:
+            self._life.resume()
+        super().leaveEvent(e)
+
+    def _on_life(self, v):
+        self._bar = float(v)
+        self.update()
 
     # ----- internals -----
     def _set_tip(self, tip: Tip | None, animate: bool = False):
@@ -272,6 +317,7 @@ class SwitchPopup(QWidget):
 
     def _finish(self, signal):
         self._timer.stop()
+        self._life.stop()
         self.hide()
         signal.emit()
 
@@ -296,5 +342,13 @@ class SwitchPopup(QWidget):
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
         p.fillPath(path, QColor("#2b2b2b") if dark else QColor("#ffffff"))
+        if self._bar is not None:
+            p.save()
+            p.setClipPath(path)
+            h = 4
+            track = QRectF(0, self.height() - h, self.width(), h)
+            p.fillRect(track, QColor(255, 255, 255, 25) if dark else QColor(0, 0, 0, 18))
+            p.fillRect(QRectF(0, self.height() - h, self.width() * self._bar, h), self.ring.color)
+            p.restore()
         p.setPen(QPen(QColor(255, 255, 255, 30) if dark else QColor(0, 0, 0, 30), 1))
         p.drawPath(path)

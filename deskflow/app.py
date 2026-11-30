@@ -63,6 +63,7 @@ class DeskflowApp(QObject):
         # signals
         self.desk.height_read.connect(self._on_height)
         self.desk.move_finished.connect(self._on_move_finished)
+        self.desk.move_progress.connect(self.popup.set_move_progress)
         self.desk.connection_changed.connect(self._on_connection)
         self.desk.scan_finished.connect(self._on_scan)
         self.desk.height_read.connect(self.settings_win.on_height)
@@ -316,8 +317,7 @@ class DeskflowApp(QObject):
             if self.reachable:
                 self.blocked_reason = result.message
                 self.popup.show_message("Desk stopped", result.message +
-                                        " Automatic switching is paused. Use Resume in the tray menu.", 0)
-                QTimer.singleShot(20_000, self.popup.hide)
+                                        " Automatic switching is paused. Use Resume in the tray menu.", 20_000)
             else:
                 self.popup.hide()
         self._refresh_ui()

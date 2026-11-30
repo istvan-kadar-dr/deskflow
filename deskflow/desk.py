@@ -64,6 +64,7 @@ class DeskController(QObject):
 
     height_read = Signal(float)  # mm
     move_finished = Signal(object)  # MoveResult
+    move_progress = Signal(float)  # 0..1 of the way from start to target
     connection_changed = Signal(bool, str)  # reachable, message
     scan_finished = Signal(list)  # [(name, address)]
 
@@ -171,7 +172,8 @@ class DeskController(QObject):
             loop = asyncio.get_running_loop()
             t0 = loop.time()
             moved = False
-            best_dist = abs(target - start)
+            best_dist = total = abs(target - start)
+            self.move_progress.emit(0.0)
             while True:
                 now = loop.time()
                 if now - t0 > MOVE_TIMEOUT_S:
@@ -181,6 +183,7 @@ class DeskController(QObject):
                 pos, speed = await self._read(client)
                 last_pos = pos
                 dist = abs(target - pos)
+                self.move_progress.emit(max(0.0, min(1.0, 1 - dist / total)))
 
                 if dist <= TARGET_TOLERANCE_MM * 10 and speed == 0:
                     return MoveResult(True, raw_to_mm(pos))
