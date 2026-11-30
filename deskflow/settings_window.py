@@ -11,7 +11,8 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CheckBox, ComboBox, FluentI
                             SubtitleLabel, SwitchButton, TimePicker, TransparentToolButton, isDarkTheme)
 
 from . import icons
-from .config import MAX_HEIGHT_MM, MIN_HEIGHT_MM, Settings
+from .config import IS_MAC, MAX_HEIGHT_MM, MIN_HEIGHT_MM, Settings
+from .desk import PAIRING_HINT
 from .scheduler import ALIGN_STEP_MIN, align_fits
 
 INTERVALS = [("Every 30 min", 30), ("Every 60 min", 60), ("Custom", None)]
@@ -186,7 +187,7 @@ class SettingsWindow(QWidget):
         # --- Behaviour ---
         beh = _Card("Behaviour")
         self.away_switch = SwitchButton()
-        beh.row("Skip when I'm away", "Don't move the desk while your PC is locked or idle", self.away_switch)
+        beh.row("Skip when I'm away", f"Don't move the desk while your {'Mac' if IS_MAC else 'PC'} is locked or idle", self.away_switch)
         self.away_min = _spin(1, 60, " min")
         self.away_row = beh.row("Away after", "Time without keyboard or mouse input", self.away_min)
         self.office_combo = ComboBox()
@@ -206,7 +207,7 @@ class SettingsWindow(QWidget):
         # --- General ---
         gen = _Card("General")
         self.autostart_switch = SwitchButton()
-        gen.row("Start with Windows", "", self.autostart_switch)
+        gen.row("Open at login" if IS_MAC else "Start with Windows", "", self.autostart_switch)
         col.addWidget(gen)
 
         about = CaptionLabel("For IKEA IDÅSEN and other LINAK Bluetooth desks.\n"
@@ -331,6 +332,8 @@ class SettingsWindow(QWidget):
     def on_connection(self, ok: bool, message: str):
         if not ok:
             self.height_label.setText("Not reachable")
+            if self.isVisible():
+                InfoBar.warning("Desk not reachable", message, parent=self, duration=12_000)
 
     def on_scan(self, found: list):
         self.scan_btn.setEnabled(True)
@@ -342,6 +345,7 @@ class SettingsWindow(QWidget):
             self.desk_combo.setCurrentIndex(0)
         else:
             self.desk_combo.addItem("No desk found")
+            InfoBar.warning("No desk found", PAIRING_HINT, parent=self, duration=10_000)
 
     # ----- ui helpers -----
     def _scan(self):
@@ -414,5 +418,6 @@ class SettingsWindow(QWidget):
     def showEvent(self, e):
         self._apply_theme()
         self.load(self._settings)
-        self.request_height.emit()
+        if self._settings.desk_address:
+            self.request_height.emit()
         super().showEvent(e)

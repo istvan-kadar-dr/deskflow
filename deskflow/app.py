@@ -6,11 +6,12 @@ import sys
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import QLockFile, QObject, QTimer
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon
-from qfluentwidgets import Action, FluentIcon, SystemTrayMenu, Theme, setTheme, setThemeColor
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from qfluentwidgets import Action, FluentIcon, SystemTrayMenu, Theme, setFontFamilies, setTheme, setThemeColor
 
 from . import autostart, icons
-from .config import APP_DIR, LOG_PATH, Settings, load_runtime_state, save_runtime_state
+from .config import APP_DIR, IS_MAC, LOG_PATH, Settings, load_runtime_state, save_runtime_state
 from .desk import DeskController, MoveResult
 from .popup import SwitchPopup
 from .scheduler import (SIT, STAND, duration_for, next_switch, other, state_for_height, user_is_away,
@@ -68,7 +69,8 @@ class DeskflowApp(QObject):
         self.settings_win = SettingsWindow(self.s)
 
         self.tray = QSystemTrayIcon(self)
-        self.menu = SystemTrayMenu(parent=None)
+        # macOS shows the menu natively, which needs a plain QMenu.
+        self.menu = QMenu() if IS_MAC else SystemTrayMenu(parent=None)
         self._build_menu()
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self._on_tray_activated)
@@ -105,6 +107,8 @@ class DeskflowApp(QObject):
             self.s.save()
         self._refresh_ui()
         self.tray.show()
+        if IS_MAC and not self.s.desk_address:
+            self._open_settings()  # menu bar icons are easy to miss; heights need setting anyway
         if self.s.desk_address:
             self.desk.read_height()
         else:
@@ -125,15 +129,25 @@ class DeskflowApp(QObject):
         self.resume_action = Action(FluentIcon.PLAY, "Resume", triggered=self._resume)
         m.addActions([self.switch_action, self.pause_hour_action, self.pause_day_action, self.resume_action])
         m.addSeparator()
-        m.addAction(Action(FluentIcon.SETTING, "Settings", triggered=self._open_settings))
-        m.addAction(Action(FluentIcon.POWER_BUTTON, "Quit", triggered=self._quit))
+        # Kept as attributes: QMenu doesn't own its actions, so they would be garbage collected.
+        self.settings_action = Action(FluentIcon.SETTING, "Settings", triggered=self._open_settings)
+        self.quit_action = Action(FluentIcon.POWER_BUTTON, "Quit", triggered=self._quit)
+        m.addActions([self.settings_action, self.quit_action])
+        for action in m.actions():
+            # Otherwise macOS moves "Settings" and "Quit" to the application menu, which a menu bar app doesn't show.
+            action.setMenuRole(QAction.MenuRole.NoRole)
 
     def _on_tray_activated(self, reason):
+        if IS_MAC:  # a click opens the menu there
+            return
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self._open_settings()
 
     def _open_settings(self):
         self.settings_win.show()
+        if IS_MAC:
+            from . import macos
+            macos.activate()
         self.settings_win.raise_()
         self.settings_win.activateWindow()
 
@@ -508,12 +522,13 @@ class DeskflowApp(QObject):
 
 def main():
     APP_DIR.mkdir(parents=True, exist_ok=True)
-    # Own taskbar identity, so Windows shows Deskflow's icon instead of python's.
-    try:
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Deskflow.Deskflow")
-    except Exception:  # noqa: BLE001
-        pass
+    # Own taskbar identity on Windows, so Windows shows Deskflow's icon instead of python's.
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Deskflow.Deskflow")
+        except Exception:  # noqa: BLE001
+            pass
     logging.basicConfig(filename=LOG_PATH, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     app = QApplication(sys.argv)
@@ -525,6 +540,10 @@ def main():
     if not lock.tryLock(100):
         return 0  # already running
 
+    if IS_MAC:
+        from . import macos
+        macos.setup_app()
+        setFontFamilies([app.font().family()])
     setTheme(Theme.AUTO)
     setThemeColor("#1D9E75")
     deskflow = DeskflowApp(app)

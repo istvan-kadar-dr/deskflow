@@ -1,4 +1,4 @@
-"""Bottom-right countdown / reminder popup, with an optional healthy tip."""
+"""Countdown / reminder popup (bottom-right; top-right on macOS), with an optional healthy tip."""
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
@@ -8,6 +8,7 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, FluentIcon, PrimaryPushButt
                             TransparentToolButton, isDarkTheme)
 
 from . import icons
+from .config import IS_MAC
 from .scheduler import STAND
 from .tips import Tip
 
@@ -142,6 +143,11 @@ class SwitchPopup(QWidget):
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        if IS_MAC:
+            # macOS hides tool windows of inactive apps; the countdown must always be visible.
+            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+            # The native shadow keeps the outline of earlier contents on translucent windows.
+            self.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint)
         self.setFixedWidth(380)
 
         self.ring = _Ring(self)
@@ -346,8 +352,12 @@ class SwitchPopup(QWidget):
         self.layout().activate()
         self.adjustSize()
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        self.move(screen.right() - self.width() - 16, screen.bottom() - self.height() - 16)
+        y = screen.top() + 12 if IS_MAC else screen.bottom() - self.height() - 16
+        self.move(screen.right() - self.width() - 16, y)
         self.show()
+        if IS_MAC:
+            from . import macos
+            macos.show_on_all_spaces(self)
         self.raise_()
         self.update()
 

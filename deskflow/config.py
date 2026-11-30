@@ -1,14 +1,19 @@
-"""Persistent settings stored as JSON in %APPDATA%\\Deskflow."""
+"""Persistent settings stored as JSON in the user's application data folder."""
 from __future__ import annotations
 
 import json
 import logging
 import os
+import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 APP_NAME = "Deskflow"
-APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
+IS_MAC = sys.platform == "darwin"
+if IS_MAC:
+    APP_DIR = Path.home() / "Library" / "Application Support" / APP_NAME
+else:
+    APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
 CONFIG_PATH = APP_DIR / "config.json"
 STATE_PATH = APP_DIR / "state.json"
 LOG_PATH = APP_DIR / "deskflow.log"
@@ -45,7 +50,7 @@ class Settings:
     working_weekdays_only: bool = True
 
     # General
-    start_with_windows: bool = True
+    start_with_windows: bool = True  # on macOS: open at login
     first_run_done: bool = False
 
     extra: dict = field(default_factory=dict)

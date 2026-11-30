@@ -1,7 +1,10 @@
 """Deskflow's own icons, drawn as SVG and rendered to QIcon at runtime."""
 from __future__ import annotations
 
-import winreg
+import sys
+
+if sys.platform == "win32":
+    import winreg
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -35,6 +38,18 @@ _BADGE_ERROR = (
 )
 
 
+# macOS menu bar: monochrome template images, coloured by the system. Badge symbols are holes.
+_BADGE_RING = '<circle cx="18.5" cy="6" r="6.2"/>'  # cleared around the badge
+_MASK_BADGE_PAUSE = (
+    '<path fill="#000" fill-rule="evenodd" d="M13.5 6a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z'
+    'M16.5 3.6h1.4v4.8h-1.4ZM19.1 3.6h1.4v4.8h-1.4Z"/>'
+)
+_MASK_BADGE_ERROR = (
+    '<path fill="#000" fill-rule="evenodd" d="M13.5 6a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z'
+    'M17.7 2.8h1.6v3.8h-1.6ZM17.7 7.5h1.6v1.6h-1.6Z"/>'
+)
+
+
 def _svg(body: str) -> bytes:
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{body}</svg>'.encode()
 
@@ -64,8 +79,10 @@ def taskbar_is_light() -> bool:
 
 def tray_icon(state: str, badge: str | None = None) -> QIcon:
     """state: 'sit' | 'stand'; badge: None | 'paused' | 'error'."""
-    light = taskbar_is_light()
     base = _STAND if state == "stand" else _SIT
+    if sys.platform == "darwin":
+        return _menu_bar_icon(base, badge)
+    light = taskbar_is_light()
     if badge == "paused":
         color = "#888780" if light else "#B4B2A9"
         extra = _BADGE_PAUSE.format(bg="#BA7517" if light else "#EF9F27", fg="#fff" if light else "#412402")
@@ -79,6 +96,29 @@ def tray_icon(state: str, badge: str | None = None) -> QIcon:
         color = TEAL_DARK if light else TEAL_LIGHT
         extra = ""
     return _icon_from_svg(_svg(base.format(c=color) + extra))
+
+
+def _menu_bar_icon(base: str, badge: str | None) -> QIcon:
+    icon = QIcon()
+    badge_svg = {"paused": _MASK_BADGE_PAUSE, "error": _MASK_BADGE_ERROR}.get(badge)
+    for size in (18, 22, 36, 44, 66):
+        pm = QPixmap(size, size)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(0, 0, size, size)
+        p.setOpacity(0.45 if badge else 1.0)
+        QSvgRenderer(QByteArray(_svg(base.format(c="#000")))).render(p, rect)
+        p.setOpacity(1.0)
+        if badge_svg:
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+            QSvgRenderer(QByteArray(_svg(_BADGE_RING))).render(p, rect)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            QSvgRenderer(QByteArray(_svg(badge_svg))).render(p, rect)
+        p.end()
+        icon.addPixmap(pm)
+    icon.setIsMask(True)
+    return icon
 
 
 def app_icon() -> QIcon:

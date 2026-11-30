@@ -1,11 +1,14 @@
-"""Pure scheduling logic and Windows presence detection."""
+"""Pure scheduling logic and presence detection."""
 from __future__ import annotations
 
 import ctypes
+import logging
 import math
 from datetime import datetime, time, timedelta
 
-from .config import Settings
+from .config import IS_MAC, Settings
+
+log = logging.getLogger(__name__)
 
 SIT = "sit"
 STAND = "stand"
@@ -84,12 +87,15 @@ def within_working_hours(now: datetime, s: Settings) -> bool:
     return start <= now.time() < end
 
 
-# ----- presence detection (Windows) -----
+# ----- presence detection -----
 class _LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
 
 
 def idle_seconds() -> float:
+    if IS_MAC:
+        from . import macos
+        return macos.idle_seconds()
     info = _LASTINPUTINFO()
     info.cbSize = ctypes.sizeof(info)
     if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
@@ -99,6 +105,9 @@ def idle_seconds() -> float:
 
 
 def is_session_locked() -> bool:
+    if IS_MAC:
+        from . import macos
+        return macos.is_session_locked()
     DESKTOP_SWITCHDESKTOP = 0x0100
     user32 = ctypes.windll.user32
     hdesk = user32.OpenInputDesktop(0, False, DESKTOP_SWITCHDESKTOP)
@@ -116,4 +125,5 @@ def user_is_away(s: Settings) -> bool:
     try:
         return is_session_locked() or idle_seconds() > s.away_idle_minutes * 60
     except Exception:  # noqa: BLE001
+        log.exception("Presence check failed")
         return False

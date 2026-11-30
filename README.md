@@ -2,12 +2,21 @@
 
 <p align="center">
   <b>Do you forget yourself sitting? Here's the fix.</b><br>
-  A tiny Windows tray app that moves your standing desk up and down on a schedule,<br>
+  A tiny app for Windows and macOS that moves your standing desk up and down on a schedule,<br>
   so your body keeps moving while your mind stays on the work.
 </p>
 
 <p align="center">
-  <img src="docs/popup-tip.png" alt="Deskflow popup: Time to stand up, with a tip to balance on one leg for 15 seconds" width="470">
+  <a href="#install-on-windows">Windows</a> ·
+  <a href="#install-on-macos">macOS</a> ·
+  <a href="#set-your-heights">First setup</a> ·
+  <a href="#safety-first">Safety</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
+<p align="center">
+  <img src="docs/popup-tip.png" alt="Deskflow popup on Windows: Time to stand up, with a tip to balance on one leg for 15 seconds" width="400">
+  <img src="docs/macos-popup.png" alt="The same Deskflow popup on macOS, in dark mode" width="380">
 </p>
 
 ---
@@ -22,8 +31,8 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
 
 ## How it works
 
-1. Deskflow sits quietly in the system tray, next to Slack and Dropbox, and starts with Windows.
-2. When it's time to switch, a popup appears in the bottom-right corner:
+1. Deskflow sits quietly in the system tray (Windows) or the menu bar (macOS), and starts when you log in.
+2. When it's time to switch, a popup appears in the bottom-right corner on Windows, or the top-right corner on macOS:
 
    | Automatic mode | Reminder mode |
    |---|---|
@@ -39,15 +48,37 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
 - **Automatic or reminder mode:** let the desk move by itself, or just get nudged.
 - **Healthy tips:** every switch comes with a friendly, colorful nudge: drink some water, look out the window for 20 seconds, do 5 squats ("nobody is watching, probably"), roll your shoulders, take three deep breaths. There are 35 tips, matched to whether you're standing up or sitting down, and they never repeat back to back. You can turn them off in Settings.
 - **Smart pauses:**
-  - It doesn't move while your PC is locked or idle, because nobody is at the desk.
-  - Pause for an hour or until tomorrow from the tray menu.
+  - It doesn't move while your computer is locked or idle, because nobody is at the desk.
+  - Pause for an hour or until tomorrow from the menu.
   - An optional working-hours window.
 - **Follows you:** move the desk by hand with its panel, and Deskflow notices and restarts the timer from there.
-- **Away from your desk:** take your laptop to the office and Deskflow notices the desk isn't nearby. You get one notification, the tray icon turns grey, and it quietly looks for the desk every few minutes. It reconnects by itself when you're back. Meanwhile it can still remind you to get up for a minute, with a healthy tip, on the same rhythm (or stay quiet, your choice).
+- **Away from your desk:** take your laptop to the office and Deskflow notices the desk isn't nearby. You get one notification, the icon turns grey, and it quietly looks for the desk every few minutes. It reconnects by itself when you're back. Meanwhile it can still remind you to get up for a minute, with a healthy tip, on the same rhythm (or stay quiet, your choice).
 - **Easy setup:** it finds the desk by itself. Set a height with the desk panel, then click *Use current*. Use the *Sit* and *Stand* test buttons to try both heights before saving.
 
+| Settings on Windows | Settings on macOS |
+|---|---|
+| <img src="docs/settings.png" alt="Deskflow settings window on Windows" width="380"> | <img src="docs/macos-settings.png" alt="Deskflow settings window on macOS, in dark mode" width="380"> |
+
+The look follows the light or dark mode of your system.
+
+### Windows and macOS side by side
+
+The schedule, the settings and the safety rules are the same on both. The rest follows each system:
+
+| | Windows | macOS |
+|---|---|---|
+| Icon | System tray | Menu bar, no Dock icon |
+| Open Settings | Click the icon, or use its menu | Click the icon, then *Settings* |
+| Popup | Bottom-right | Top-right, on every Space |
+| Starts at login with | *Start with Windows* (registry Run key) | *Open at login* (LaunchAgent) |
+| Runs from | Python | `Deskflow.app`, built on your Mac |
+| Pairing | In Windows Bluetooth settings | macOS asks when Deskflow connects |
+| Settings and log | `%APPDATA%\Deskflow` | `~/Library/Application Support/Deskflow` |
+
+On macOS the icon is monochrome, like the others in the menu bar:
+
 <p align="center">
-  <img src="docs/settings.png" alt="Deskflow settings window" width="460">
+  <img src="docs/macos-menu-bar-icons.png" alt="Menu bar icons: sitting, standing, paused, needs attention, desk not nearby" width="560">
 </p>
 
 ## Safety first
@@ -60,14 +91,16 @@ A desk that moves by itself must never force anything. Deskflow:
   - doesn't start,
   - moves the wrong way (for example you pressed the panel),
   - takes too long,
-- **never retries** a failed move. It pauses automatic switching until you choose *Resume* in the tray menu,
+- **never retries** a failed move. It pauses automatic switching until you choose *Resume* in the menu,
 - always sends a **stop** command at the end of a move.
 
 Pressing the desk panel during a move stops it. Still, keep the space under and above the desk clear, and don't rely on Deskflow near children or pets.
 
+> **Set your own heights before the first switch.** Deskflow starts in automatic mode with 780 mm for sitting and 1100 mm for standing.
+
 ## Compatibility
 
-Deskflow is built for desks with a **LINAK Bluetooth controller** and needs Windows 10 or 11 with Bluetooth LE.
+Deskflow is built for desks with a **LINAK Bluetooth controller**. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS.
 
 ### Tested with
 
@@ -79,11 +112,12 @@ Deskflow has been tested with a real **IKEA IDÅSEN** sit/stand desk.
 | Control panel | LINAK DPG1C with Bluetooth (label: item DPG11002-00, designed in Denmark) |
 | Bluetooth name | `Desk ####` (a four-digit number) |
 | Height range | 620–1270 mm (the desk reports height as an offset from 620 mm, in 0.1 mm steps) |
-| Accuracy | Moved to 50 mm above and back again, it stopped exactly on target both times (778.7 → 828.7 → 778.7 mm) |
+| Accuracy | Windows: 50 mm up and back again, exactly on target both times (778.7 → 828.7 → 778.7 mm). macOS: lowered to 780 mm, stopped at 780.0 mm |
 | Speed | About 50 mm per second at full speed, with smooth acceleration and braking handled by the desk |
-| PC | Windows 11, built-in Bluetooth LE, Python 3.12, Bleak 3.1, PySide6 6.12 |
+| Windows | Windows 11, built-in Bluetooth LE, Python 3.12, Bleak 3.1, PySide6 6.12 |
+| macOS | macOS 26.3 on a MacBook Air (M1), Python 3.14, Bleak 3.1, PySide6 6.12 |
 
-Other LINAK DPG1C desks will most likely work too, but haven't been tested yet. If you try one, please open an issue and share how it went.
+Intel Macs and older macOS versions haven't been tested. Other LINAK DPG1C desks will most likely work too, but haven't been tested yet either. If you try one, please open an issue and share how it went.
 
 > Unofficial app. Not affiliated with, endorsed by or connected to IKEA or LINAK.
 
@@ -103,17 +137,23 @@ All UUIDs end in `-338a-1024-8a49-009c0215f78a`. The desk has no standard Device
 
 The desk doesn't always include the LINAK service in its advertisement, so Deskflow also recognises it by its `Desk ####` name.
 
+Reading the height needs a paired (encrypted) connection. macOS has no API to start pairing, so the first read is what makes the system ask. macOS also hides Bluetooth addresses: the desk gets an identifier that is only valid on that Mac, so `config.json` can't be copied between computers as it is.
+
 </details>
 
-## Getting started
+## Before you install
 
-**1. Pair the desk with Windows (once)**
+- **Close the IKEA / LINAK phone app.** The desk accepts only one connection at a time.
+- **Run Deskflow on one computer at a time.** Two copies on different computers would each follow their own schedule.
+- You need **Python 3.12 or newer**.
+
+## Install on Windows
+
+**1. Pair the desk (once)**
 
 Hold the Bluetooth button on the desk panel until the blue light blinks, then add the device in Windows Bluetooth settings. Windows showing **"Not connected"** afterwards is normal for Bluetooth LE devices. Deskflow connects only while it reads or moves the desk.
 
-Close the IKEA / LINAK phone app first, because the desk accepts only one connection at a time.
-
-**2. Install and run** (Python 3.12+)
+**2. Install and run**
 
 ```powershell
 git clone https://github.com/istvan-kadar-dr/deskflow.git
@@ -124,20 +164,87 @@ pythonw run_deskflow.pyw
 
 Use `python -m deskflow` instead if you want to see a console.
 
-**3. Set your heights**
+Then [set your heights](#set-your-heights).
 
-Click the tray icon to open **Settings**. Move the desk with its panel to your sitting height, click **Use current** next to *Sitting height*, and do the same for standing. Try both with the **Sit** and **Stand** test buttons, then **Save**.
+## Install on macOS
+
+**1. Build and install the app**
+
+```bash
+git clone https://github.com/istvan-kadar-dr/deskflow.git
+cd deskflow
+./packaging/macos/build.sh
+```
+
+This builds `Deskflow.app` and puts it in the `Applications` folder of your home folder. If your `python3` is older than 3.12, point the script to a newer one, for example `PYTHON=python3.13 ./packaging/macos/build.sh`.
+
+**2. Put the desk in pairing mode**
+
+Hold the Bluetooth button on the desk panel until the light blinks. You don't have to add the desk in macOS Bluetooth settings, and it may not even show up there.
+
+**3. Open the app and pair**
+
+```bash
+open ~/Applications/Deskflow.app
+```
+
+Allow Bluetooth when macOS asks. Deskflow then looks for the desk and connects to it. When macOS asks to pair, choose **Connect within 30 seconds**. You only need to do this once.
+
+If you missed it, put the desk in pairing mode again and click **Read** in Deskflow's settings. If no desk was found, click **Find desk**, then **Save**.
+
+Then [set your heights](#set-your-heights).
+
+**Updating:** quit Deskflow from its menu, run `git pull`, then run `./packaging/macos/build.sh` again. macOS may ask for Bluetooth access again, because the app is only signed locally.
+
+**Uninstalling:** turn off *Open at login* and save, quit Deskflow, then delete `~/Applications/Deskflow.app`, `~/Library/Application Support/Deskflow` and the build files in `~/Library/Caches/deskflow-build`.
+
+## Set your heights
+
+1. Open **Settings** from the Deskflow icon.
+2. Move the desk with its panel to your sitting height, click **Read**, and when the new height appears, click **Use current** next to *Sitting height*.
+3. Do the same for standing.
+4. Try both with the **Sit** and **Stand** test buttons. The desk moves right away.
+5. Click **Save**.
 
 That's it. Now get back to work, and Deskflow will tell you when to move.
 
-Settings and the log are stored in `%APPDATA%\Deskflow`.
+## Troubleshooting
 
-## Test scripts
+| Problem | What to do |
+|---|---|
+| **No desk found** | Close the phone app and Deskflow on other computers, then hold the Bluetooth button on the panel until the light blinks and search again. |
+| **macOS: the desk isn't in Bluetooth settings** | That's fine. Pair through Deskflow, as described [above](#install-on-macos). |
+| **macOS: "The desk isn't paired with this Mac"** | Put the desk in pairing mode, click **Read**, and choose **Connect** within 30 seconds. |
+| **macOS: Bluetooth access was denied** | Turn on Deskflow under *System Settings → Privacy & Security → Bluetooth*, then reopen it. |
+| **macOS: no icon in the menu bar** | With many icons, the notch can hide it. Quit a few other menu bar apps. |
+| **"Desk stopped", switching is paused** | Check that nothing is in the way, then choose *Resume* in the menu. |
+| **Something else** | Look in `deskflow.log` in the [settings folder](#windows-and-macos-side-by-side). It records each switch and why one was held back. |
 
-For checking the Bluetooth connection without the app:
+## For developers
+
+Run from source without building the app (on macOS the terminal needs Bluetooth access, and *Open at login* only works in the built app):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m deskflow
+```
+
+Two scripts check the Bluetooth connection without the app:
 
 - `test_connection.py` finds the desk and reads its height. It doesn't move the desk.
 - `test_move.py` raises the desk by 5 cm and lowers it again, after a 5-second countdown.
+
+| File | What it does |
+|---|---|
+| `deskflow/app.py` | Tray / menu bar app; ties everything together |
+| `deskflow/desk.py` | Bluetooth control and the safety checks during a move |
+| `deskflow/scheduler.py` | When to switch, and whether you're at the computer |
+| `deskflow/popup.py`, `deskflow/settings_window.py` | The popup and the settings window |
+| `deskflow/macos.py` | macOS only: idle time, screen lock, menu bar app behaviour |
+| `deskflow/autostart.py` | Start at login on both systems |
+| `packaging/macos/` | Builds `Deskflow.app` with PyInstaller |
 
 ## License
 

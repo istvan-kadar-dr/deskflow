@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from bleak import BleakClient, BleakScanner
 from PySide6.QtCore import QObject, Signal
 
-from .config import MIN_HEIGHT_MM
+from .config import IS_MAC, MIN_HEIGHT_MM
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +38,11 @@ START_TIMEOUT_S = 2.5
 TARGET_TOLERANCE_MM = 3
 POLL_INTERVAL_S = 0.2
 CONNECT_ATTEMPTS = 3
+FIRST_READ_TIMEOUT_S = 40.0  # the system's pairing dialog stays up for 30 s
+
+PAIRING_HINT = "Hold the Bluetooth button on the desk panel until the light blinks, then try again."
+if IS_MAC:
+    PAIRING_HINT += " Choose Connect when macOS asks to pair."
 
 
 class DeskError(Exception):
@@ -130,9 +135,24 @@ class DeskController(QObject):
                 log.warning("Connect attempt %d failed: %s", attempt, e)
                 await asyncio.sleep(1.0)
         raise DeskError(
-            "Can't connect to the desk. Is the phone app connected to it?"
-            f" ({last_err})"
+            "Can't connect to the desk. Is the phone app or another computer connected to it?"
+            + (f" If it isn't paired with this Mac yet: {PAIRING_HINT}" if IS_MAC
+               else f" ({last_err})")
         )
+
+    @staticmethod
+    async def _ensure_paired(client: BleakClient) -> None:
+        """macOS has no pairing API: the first protected read makes the system ask.
+
+        Wait long enough for the user to answer, before anything else is sent.
+        """
+        if not IS_MAC:
+            return
+        try:
+            await client.read_gatt_char(HEIGHT_CHAR, timeout=FIRST_READ_TIMEOUT_S)
+        except Exception as e:  # noqa: BLE001
+            log.warning("First read failed (not paired?): %s %s", type(e).__name__, e)
+            raise DeskError(f"The desk isn't paired with this Mac. {PAIRING_HINT}") from e
 
     @staticmethod
     async def _read(client: BleakClient) -> tuple[int, int]:
@@ -145,6 +165,7 @@ class DeskController(QObject):
             try:
                 client = await self._connect()
                 try:
+                    await self._ensure_paired(client)
                     pos, _ = await self._read(client)
                 finally:
                     await client.disconnect()
@@ -179,6 +200,7 @@ class DeskController(QObject):
         self.connection_changed.emit(True, "")
         last_pos = None
         try:
+            await self._ensure_paired(client)
             target = mm_to_raw(target_mm)
             start, _ = await self._read(client)
             last_pos = start
