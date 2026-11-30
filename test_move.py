@@ -54,8 +54,11 @@ async def move_to(client, target_pos):
 
 
 async def main():
+    # The IDÅSEN doesn't always advertise the LINAK service, so match the "Desk XXXX" name too.
     device = await BleakScanner.find_device_by_filter(
-        lambda d, adv: LINAK_CONTROL_SERVICE in [u.lower() for u in adv.service_uuids], timeout=10.0)
+        lambda d, adv: LINAK_CONTROL_SERVICE in [u.lower() for u in adv.service_uuids]
+        or (d.name or adv.local_name or "").lower().startswith("desk"),
+        timeout=10.0)
     if device is None:
         sys.exit("Desk not found.")
     print(f"Found {device.name} ({device.address})")

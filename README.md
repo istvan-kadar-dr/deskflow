@@ -65,9 +65,43 @@ Pressing the desk panel during a move stops it. Still, keep the space under and 
 
 ## Compatibility
 
-Deskflow works with the **IKEA IDÅSEN** and other desks with a **LINAK Bluetooth controller** (DPG1C panel). It needs Windows 10 or 11 with Bluetooth LE.
+Deskflow is built for desks with a **LINAK Bluetooth controller** and needs Windows 10 or 11 with Bluetooth LE.
+
+### Tested with
+
+Deskflow has been tested with a real **IKEA IDÅSEN** sit/stand desk.
+
+| | |
+|---|---|
+| Desk | IKEA IDÅSEN sit/stand desk |
+| Control panel | LINAK DPG1C with Bluetooth (label: item DPG11002-00, designed in Denmark) |
+| Bluetooth name | `Desk ####` (a four-digit number) |
+| Height range | 620–1270 mm (the desk reports height as an offset from 620 mm, in 0.1 mm steps) |
+| Accuracy | Moved to 50 mm above and back again, it stopped exactly on target both times (778.7 → 828.7 → 778.7 mm) |
+| Speed | About 50 mm per second at full speed, with smooth acceleration and braking handled by the desk |
+| PC | Windows 11, built-in Bluetooth LE, Python 3.12, Bleak 3.1, PySide6 6.12 |
+
+Other LINAK DPG1C desks will most likely work too, but haven't been tested yet. If you try one, please open an issue and share how it went.
 
 > Unofficial app. Not affiliated with, endorsed by or connected to IKEA or LINAK.
+
+<details>
+<summary>Bluetooth details for the curious</summary>
+
+What the IDÅSEN exposes over Bluetooth LE, as read from the tested desk:
+
+| Service | UUID | Used for |
+|---|---|---|
+| Control | `99fa0001-…` | `99fa0002`: commands (wake up `FE 00`, stop `FF 00`) |
+| DPG | `99fa0010-…` | panel communication (not used by Deskflow) |
+| Reference output | `99fa0020-…` | `99fa0021`: current height and speed (little-endian `uint16` height in 0.1 mm above 620 mm, `int16` speed) |
+| Reference input | `99fa0030-…` | `99fa0031`: target height; the desk drives there by itself while it keeps receiving it |
+
+All UUIDs end in `-338a-1024-8a49-009c0215f78a`. The desk has no standard Device Information service, so model and firmware can't be read over Bluetooth.
+
+The desk doesn't always include the LINAK service in its advertisement, so Deskflow also recognises it by its `Desk ####` name.
+
+</details>
 
 ## Getting started
 
