@@ -116,6 +116,8 @@ class DeskflowApp(QObject):
             autostart.set_enabled(self.s.start_with_windows)
             self.s.first_run_done = True
             self.s.save()
+        elif IS_MAC:
+            autostart.set_enabled(self.s.start_with_windows)  # the app may have been moved since
         self._refresh_ui()
         self.tray.show()
         if IS_MAC and not self.s.desk_address:
@@ -650,7 +652,25 @@ class DeskflowApp(QObject):
         self.app.quit()
 
 
+def self_test() -> int:
+    """Load everything and build the windows, without Bluetooth, settings or a tray icon. For release builds."""
+    from .tips import TIPS
+    app = QApplication(sys.argv)
+    if IS_MAC:
+        from . import macos
+        macos.idle_seconds()
+    assert all(t.icon_path.is_file() for t in TIPS)
+    assert not icons.tray_icon(SIT, "error").isNull()
+    SettingsWindow(Settings())
+    SwitchPopup()
+    app.processEvents()
+    print("Self-test OK")
+    return 0
+
+
 def main():
+    if "--self-test" in sys.argv:
+        return self_test()
     APP_DIR.mkdir(parents=True, exist_ok=True)
     # Own taskbar identity on Windows, so Windows shows Deskflow's icon instead of python's.
     if sys.platform == "win32":

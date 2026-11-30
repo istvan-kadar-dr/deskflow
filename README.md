@@ -7,18 +7,27 @@
 </p>
 
 <p align="center">
-  <a href="#install-on-windows">Windows</a> ·
-  <a href="#install-on-macos">macOS</a> ·
-  <a href="#set-your-heights">First setup</a> ·
-  <a href="#safety-first">Safety</a> ·
-  <a href="#troubleshooting">Troubleshooting</a> ·
-  <a href="#add-your-desk">Add your desk</a>
+  <b>Windows 10 / 11</b> &nbsp;·&nbsp; <b>macOS 15 or newer</b> (Apple silicon) &nbsp;·&nbsp; <b>IKEA IDÅSEN</b> and other LINAK Bluetooth desks
 </p>
 
 <p align="center">
-  <img src="docs/popup-tip.png" alt="Deskflow popup on Windows: Time to stand up, with a tip to balance on one leg for 15 seconds" width="400">
-  <img src="docs/macos-popup.png" alt="The same Deskflow popup on macOS, in dark mode" width="380">
+  <img src="docs/popup-tip.png" alt="Deskflow popup: Time to stand up, with a tip to balance on one leg for 15 seconds" width="470">
 </p>
+
+## Get started
+
+**macOS**
+
+1. Download the `.dmg` from the [latest release](https://github.com/istvan-kadar-dr/deskflow/releases/latest), open it, and drag **Deskflow** to **Applications**.
+2. Open Deskflow. macOS blocks it the first time, because it isn't signed by Apple. Click **Done**, go to **System Settings → Privacy & Security**, and click **Open Anyway**.
+3. Hold the Bluetooth button on the desk panel until it blinks. Open Deskflow, allow Bluetooth, and choose **Connect** when macOS asks to pair.
+4. [Set your heights](#set-your-heights). Done!
+
+**Windows**
+
+A ready-made download is coming. For now, [install it with Python](#install-on-windows).
+
+<sub>Close the IKEA / LINAK phone app first. Something not working? See [Troubleshooting](#troubleshooting). Another desk? See [Compatibility](#compatibility).</sub>
 
 ---
 
@@ -58,9 +67,9 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
 - **One computer in control:** Settings and the menu show whether this computer is connected to the desk, with a *Connect* / *Disconnect* button. The desk accepts one connection at a time, so whichever computer holds it is the only one that can move the desk.
 - **Easy setup:** it finds the desk by itself. Set a height with the desk panel, then click *Use current*. Use the *Sit* and *Stand* test buttons to try both heights before saving.
 
-| Settings on Windows | Settings on macOS |
-|---|---|
-| <img src="docs/settings.png" alt="Deskflow settings window on Windows" width="380"> | <img src="docs/macos-settings.png" alt="Deskflow settings window on macOS, in dark mode" width="380"> |
+<p align="center">
+  <img src="docs/settings.png" alt="Deskflow settings window" width="460">
+</p>
 
 The look follows the light or dark mode of your system.
 
@@ -86,7 +95,7 @@ Pressing the desk panel during a move stops it. Still, keep the space under and 
 
 ## Compatibility
 
-Deskflow currently supports desks with a **LINAK Bluetooth controller**, such as the IKEA IDÅSEN. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS.
+Deskflow currently supports desks with a **LINAK Bluetooth controller**, such as the IKEA IDÅSEN. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS. The macOS download is for macOS 15 or newer on Apple silicon (M1 or later), and has only been tested on macOS 26 so far.
 
 There is no common Bluetooth language for standing desks: nearly every maker has its own. But only one small file in Deskflow knows about LINAK, so **you can [add your own desk](#add-your-desk)**.
 
@@ -113,7 +122,7 @@ Deskflow has been tested with a real **IKEA IDÅSEN** sit/stand desk.
 | Windows | Windows 11, built-in Bluetooth LE, Python 3.12, Bleak 3.1, PySide6 6.12 |
 | macOS | macOS 26.3 on a MacBook Air (M1), Python 3.14, Bleak 3.1, PySide6 6.12 |
 
-Intel Macs and older macOS versions haven't been tested. If you try another desk, please open an issue and share how it went.
+Intel Macs and older macOS versions haven't been tested, but you can try to [build the app](#build-it-on-macos) there. If you try another desk, please open an issue and share how it went.
 
 > Unofficial app. Not affiliated with, endorsed by or connected to IKEA, LINAK or any other desk maker.
 
@@ -141,7 +150,6 @@ Reading the height needs a paired (encrypted) connection. macOS has no API to st
 
 - **Close the IKEA / LINAK phone app.** The desk accepts only one connection at a time.
 - **More than one computer?** Use the same Deskflow version on all of them. See [Switching between computers](#switching-between-computers).
-- You need **Python 3.12 or newer**.
 
 ## Install on Windows
 
@@ -149,7 +157,7 @@ Reading the height needs a paired (encrypted) connection. macOS has no API to st
 
 Hold the Bluetooth button on the desk panel until the blue light blinks, then add the device in Windows Bluetooth settings. Windows showing **"Not connected"** afterwards is normal for Bluetooth LE devices. Deskflow connects by itself and shows the real state in its settings.
 
-**2. Install and run**
+**2. Install and run** (needs Python 3.12 or newer)
 
 ```powershell
 git clone https://github.com/istvan-kadar-dr/deskflow.git
@@ -164,31 +172,11 @@ Then [set your heights](#set-your-heights).
 
 ## Install on macOS
 
-**1. Build and install the app**
+The short version is in [Get started](#get-started). Some details:
 
-```bash
-git clone https://github.com/istvan-kadar-dr/deskflow.git
-cd deskflow
-./packaging/macos/build.sh
-```
-
-This builds `Deskflow.app` and puts it in the `Applications` folder of your home folder. If your `python3` is older than 3.12, point the script to a newer one, for example `PYTHON=python3.13 ./packaging/macos/build.sh`.
-
-**2. Put the desk in pairing mode**
-
-Hold the Bluetooth button on the desk panel until the light blinks. You don't have to add the desk in macOS Bluetooth settings, and it may not even show up there.
-
-**3. Open the app and pair**
-
-```bash
-open ~/Applications/Deskflow.app
-```
-
-Allow Bluetooth when macOS asks. Deskflow then looks for the desk and connects to it. When macOS asks to pair, choose **Connect within 30 seconds**. You only need to do this once.
-
-If you missed it, put the desk in pairing mode again and click **Read** in Deskflow's settings. If no desk was found, click **Find desk**, then **Save**.
-
-Then [set your heights](#set-your-heights).
+- **Download:** the app isn't notarised by Apple, so you have to allow it once under *Privacy & Security*. If you'd rather not, [build it yourself](#build-it-on-macos).
+- **Pairing:** you don't have to add the desk in macOS Bluetooth settings, and it may not even show up there. When macOS asks to pair, choose **Connect within 30 seconds**. You only need to do this once.
+- **Missed it?** Put the desk in pairing mode again and click **Connect** in Deskflow's settings. If no desk was found, click **Find desk**, then **Save**.
 
 Deskflow lives in the menu bar, without a Dock icon. The icon shows what's going on:
 
@@ -198,9 +186,21 @@ Deskflow lives in the menu bar, without a Dock icon. The icon shows what's going
 
 Settings and the log are stored in `~/Library/Application Support/Deskflow`.
 
-**Updating:** quit Deskflow from its menu, run `git pull`, then run `./packaging/macos/build.sh` again. macOS may ask for Bluetooth access again, because the app is only signed locally.
+**Updating:** quit Deskflow from its menu and replace the app with the new one. macOS may ask for Bluetooth access again.
 
-**Uninstalling:** turn off *Open at login* and save, quit Deskflow, then delete `~/Applications/Deskflow.app`, `~/Library/Application Support/Deskflow` and the build files in `~/Library/Caches/deskflow-build`.
+**Uninstalling:** turn off *Open at login* and save, quit Deskflow, then delete the app and `~/Library/Application Support/Deskflow`.
+
+### Build it on macOS
+
+You need Python 3.12 or newer. If your `python3` is older, add `PYTHON=python3.13` before the last command.
+
+```bash
+git clone https://github.com/istvan-kadar-dr/deskflow.git
+cd deskflow
+./packaging/macos/build.sh
+```
+
+This puts `Deskflow.app` in the `Applications` folder of your home folder. To update, quit Deskflow, run `git pull`, then the script again.
 
 ## Set your heights
 

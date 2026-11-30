@@ -56,6 +56,10 @@ def _set_enabled_macos(enabled: bool) -> None:
         log.info("Open at login needs Deskflow.app; not set when running from source")
         return
     bundle = Path(sys.executable).resolve().parents[2]  # Deskflow.app/Contents/MacOS/Deskflow
+    if "/AppTranslocation/" in str(bundle) or str(bundle).startswith("/Volumes/"):
+        # Opened from the disk image or a download: that path won't exist at the next login.
+        log.info("Open at login needs Deskflow.app in the Applications folder; not set for now")
+        return
     AGENT_PATH.parent.mkdir(parents=True, exist_ok=True)
     AGENT_PATH.write_bytes(plistlib.dumps({
         "Label": AGENT_LABEL,
