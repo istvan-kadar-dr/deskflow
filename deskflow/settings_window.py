@@ -1,0 +1,343 @@
+"""Settings window."""
+from __future__ import annotations
+
+from dataclasses import replace
+
+from PySide6.QtCore import QTime, Qt, Signal
+from PySide6.QtGui import QIntValidator
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from qfluentwidgets import (BodyLabel, CaptionLabel, CheckBox, ComboBox, FluentIcon, InfoBar, LineEdit,
+                            PrimaryPushButton, PushButton, SimpleCardWidget, SmoothScrollArea, StrongBodyLabel,
+                            SubtitleLabel, SwitchButton, TimePicker, TransparentToolButton, isDarkTheme)
+
+from . import icons
+from .config import MAX_HEIGHT_MM, MIN_HEIGHT_MM, Settings
+
+INTERVALS = [("Every 30 min", 30), ("Every 60 min", 60), ("Custom", None)]
+ALIGNS = [("Off", "none"), ("Full and half hours", "half_hour"), ("Full hours", "hour")]
+MODES = [("Move automatically", "auto"), ("Remind me only", "reminder")]
+
+
+class _Card(SimpleCardWidget):
+    def __init__(self, title: str, parent=None):
+        super().__init__(parent)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(18, 14, 18, 10)
+        self._layout.setSpacing(0)
+        head = StrongBodyLabel(title, self)
+        self._layout.addWidget(head)
+        self._layout.addSpacing(6)
+
+    def row(self, title: str, desc: str, *widgets: QWidget) -> QWidget:
+        w = QWidget(self)
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 8, 0, 8)
+        text = QVBoxLayout()
+        text.setSpacing(0)
+        text.addWidget(BodyLabel(title, w))
+        if desc:
+            d = CaptionLabel(desc, w)
+            d.setWordWrap(True)
+            d.setTextColor("#6b6b6b", "#a8a8a8")
+            text.addWidget(d)
+        h.addLayout(text, 1)
+        for x in widgets:
+            h.addWidget(x, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._layout.addWidget(w)
+        return w
+
+
+class NumberBox(QWidget):
+    """Integer input with -/+ buttons.
+
+    Replaces qfluentwidgets.SpinBox, whose text is invisible on Qt 6.12
+    (its stylesheet collapses the inner line edit to 1 px).
+    """
+
+    def __init__(self, lo: int, hi: int, suffix: str, step: int = 1, parent=None):
+        super().__init__(parent)
+        self.lo, self.hi, self.step = lo, hi, step
+        self.edit = LineEdit(self)
+        self.edit.setValidator(QIntValidator(0, 99999, self))
+        self.edit.setFixedWidth(76)
+        self.edit.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.edit.editingFinished.connect(lambda: self.setValue(self.value()))
+        minus = TransparentToolButton(FluentIcon.REMOVE, self)
+        plus = TransparentToolButton(FluentIcon.ADD, self)
+        minus.clicked.connect(lambda: self.setValue(self.value() - self.step))
+        plus.clicked.connect(lambda: self.setValue(self.value() + self.step))
+        unit = CaptionLabel(suffix.strip(), self)
+        unit.setFixedWidth(26)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        h.addWidget(minus)
+        h.addWidget(self.edit)
+        h.addWidget(unit)
+        h.addWidget(plus)
+        self._value = lo
+
+    def value(self) -> int:
+        try:
+            return int(self.edit.text())
+        except ValueError:
+            return self._value
+
+    def setValue(self, v: int):
+        self._value = max(self.lo, min(self.hi, int(v)))
+        self.edit.setText(str(self._value))
+
+
+def _spin(lo: int, hi: int, suffix: str, step: int = 1) -> NumberBox:
+    return NumberBox(lo, hi, suffix, step)
+
+
+class SettingsWindow(QWidget):
+    saved = Signal(object)  # Settings
+    request_scan = Signal()
+    request_height = Signal()
+    request_move = Signal(str, int)  # target state, height mm
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.setWindowTitle("Deskflow settings")
+        self.setWindowIcon(icons.app_icon())
+        self.resize(640, 760)
+        self._settings = settings
+        self._found: list[tuple[str, str]] = []
+        self._current_height: float | None = None
+
+        scroll = SmoothScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("QScrollArea{border:none;background:transparent}")
+        body = QWidget()
+        body.setStyleSheet("background:transparent")
+        scroll.setWidget(body)
+        col = QVBoxLayout(body)
+        col.setContentsMargins(24, 20, 24, 20)
+        col.setSpacing(14)
+
+        header = QHBoxLayout()
+        logo = BodyLabel()
+        logo.setPixmap(icons.app_icon().pixmap(32, 32))
+        header.addWidget(logo)
+        header.addSpacing(8)
+        header.addWidget(SubtitleLabel("Deskflow"))
+        header.addStretch(1)
+        col.addLayout(header)
+
+        # --- Desk ---
+        desk = _Card("Desk")
+        self.desk_combo = ComboBox()
+        self.desk_combo.setMinimumWidth(170)
+        self.scan_btn = PushButton("Find desk")
+        desk.row("Connected desk", "Your desk's Bluetooth controller", self.desk_combo, self.scan_btn)
+        self.height_label = BodyLabel("–")
+        self.refresh_btn = PushButton("Read")
+        desk.row("Current height", "Move the desk with its panel, then pick Use current below",
+                 self.height_label, self.refresh_btn)
+        self.sit_spin = _spin(MIN_HEIGHT_MM, MAX_HEIGHT_MM, " mm", 5)
+        self.sit_use = PushButton("Use current")
+        desk.row("Sitting height", "", self.sit_spin, self.sit_use)
+        self.stand_spin = _spin(MIN_HEIGHT_MM, MAX_HEIGHT_MM, " mm", 5)
+        self.stand_use = PushButton("Use current")
+        desk.row("Standing height", "", self.stand_spin, self.stand_use)
+        self.test_sit_btn = PushButton("Sit")
+        self.test_sit_btn.setIcon(FluentIcon.DOWN)
+        self.test_stand_btn = PushButton("Stand")
+        self.test_stand_btn.setIcon(FluentIcon.UP)
+        desk.row("Test positions", "Uses the heights above, even before you save",
+                 self.test_sit_btn, self.test_stand_btn)
+        col.addWidget(desk)
+
+        # --- Schedule ---
+        sched = _Card("Schedule")
+        self.interval_combo = ComboBox()
+        self.interval_combo.addItems([t for t, _ in INTERVALS])
+        self.interval_combo.setMinimumWidth(190)
+        sched.row("Switch position", "", self.interval_combo)
+        self.sit_min = _spin(5, 480, " min", 5)
+        self.stand_min = _spin(5, 480, " min", 5)
+        self.sit_min_row = sched.row("Sitting time", "", self.sit_min)
+        self.stand_min_row = sched.row("Standing time", "", self.stand_min)
+        self.align_combo = ComboBox()
+        self.align_combo.addItems([t for t, _ in ALIGNS])
+        self.align_combo.setMinimumWidth(190)
+        sched.row("Align to the clock", "Switch only on full or half hours", self.align_combo)
+        self.mode_combo = ComboBox()
+        self.mode_combo.addItems([t for t, _ in MODES])
+        self.mode_combo.setMinimumWidth(190)
+        sched.row("When it's time", "Move after a countdown, or just remind you", self.mode_combo)
+        self.countdown_spin = _spin(5, 60, " s")
+        self.countdown_row = sched.row("Countdown", "Time to cancel before the desk moves", self.countdown_spin)
+        col.addWidget(sched)
+
+        # --- Behaviour ---
+        beh = _Card("Behaviour")
+        self.away_switch = SwitchButton()
+        beh.row("Skip when I'm away", "Don't move the desk while your PC is locked or idle", self.away_switch)
+        self.away_min = _spin(1, 60, " min")
+        self.away_row = beh.row("Away after", "Time without keyboard or mouse input", self.away_min)
+        self.work_switch = SwitchButton()
+        beh.row("Working hours only", "Switch only within set hours", self.work_switch)
+        self.work_start = TimePicker()
+        self.work_end = TimePicker()
+        self.work_time_row = beh.row("Hours", "", self.work_start, CaptionLabel("–"), self.work_end)
+        self.weekdays = CheckBox("Weekdays only")
+        self.weekdays_row = beh.row("Days", "", self.weekdays)
+        col.addWidget(beh)
+
+        # --- General ---
+        gen = _Card("General")
+        self.autostart_switch = SwitchButton()
+        gen.row("Start with Windows", "", self.autostart_switch)
+        col.addWidget(gen)
+
+        about = CaptionLabel("For IKEA IDÅSEN and other LINAK Bluetooth desks.\n"
+                             "Unofficial app, not affiliated with IKEA or LINAK.")
+        about.setTextColor("#6b6b6b", "#a8a8a8")
+        col.addWidget(about)
+        col.addStretch(1)
+
+        self.save_btn = PrimaryPushButton("Save")
+        self.cancel_btn = PushButton("Close")
+        footer = QHBoxLayout()
+        footer.setContentsMargins(24, 10, 24, 16)
+        footer.addStretch(1)
+        footer.addWidget(self.cancel_btn)
+        footer.addWidget(self.save_btn)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(scroll, 1)
+        root.addLayout(footer)
+
+        # wiring
+        self.interval_combo.currentIndexChanged.connect(self._sync_visibility)
+        self.mode_combo.currentIndexChanged.connect(self._sync_visibility)
+        self.away_switch.checkedChanged.connect(self._sync_visibility)
+        self.work_switch.checkedChanged.connect(self._sync_visibility)
+        self.scan_btn.clicked.connect(self._scan)
+        self.refresh_btn.clicked.connect(self.request_height.emit)
+        self.sit_use.clicked.connect(lambda: self._use_current(self.sit_spin))
+        self.stand_use.clicked.connect(lambda: self._use_current(self.stand_spin))
+        self.test_sit_btn.clicked.connect(lambda: self.request_move.emit("sit", self.sit_spin.value()))
+        self.test_stand_btn.clicked.connect(lambda: self.request_move.emit("stand", self.stand_spin.value()))
+        self.save_btn.clicked.connect(self._save)
+        self.cancel_btn.clicked.connect(self.close)
+
+        self._apply_theme()
+        self.load(settings)
+
+    # ----- data -----
+    def load(self, s: Settings):
+        self._settings = s
+        self.desk_combo.clear()
+        if s.desk_address:
+            self._found = [(s.desk_name or s.desk_address, s.desk_address)]
+            self.desk_combo.addItem(self._found[0][0])
+        else:
+            self._found = []
+            self.desk_combo.addItem("No desk selected")
+        self.sit_spin.setValue(s.sit_height_mm)
+        self.stand_spin.setValue(s.stand_height_mm)
+        if s.sit_minutes == s.stand_minutes and s.sit_minutes in (30, 60):
+            self.interval_combo.setCurrentIndex(0 if s.sit_minutes == 30 else 1)
+        else:
+            self.interval_combo.setCurrentIndex(2)
+        self.sit_min.setValue(s.sit_minutes)
+        self.stand_min.setValue(s.stand_minutes)
+        self.align_combo.setCurrentIndex([v for _, v in ALIGNS].index(s.align) if s.align in [v for _, v in ALIGNS] else 0)
+        self.mode_combo.setCurrentIndex(0 if s.mode == "auto" else 1)
+        self.countdown_spin.setValue(s.countdown_seconds)
+        self.away_switch.setChecked(s.skip_when_away)
+        self.away_min.setValue(s.away_idle_minutes)
+        self.work_switch.setChecked(s.working_hours_enabled)
+        self.work_start.setTime(QTime.fromString(s.working_start, "HH:mm"))
+        self.work_end.setTime(QTime.fromString(s.working_end, "HH:mm"))
+        self.weekdays.setChecked(s.working_weekdays_only)
+        self.autostart_switch.setChecked(s.start_with_windows)
+        self._sync_visibility()
+
+    def _collect(self) -> Settings:
+        interval = INTERVALS[self.interval_combo.currentIndex()][1]
+        idx = self.desk_combo.currentIndex()
+        name, addr = self._found[idx] if 0 <= idx < len(self._found) else ("", "")
+        return replace(
+            self._settings,
+            desk_name=name, desk_address=addr,
+            sit_height_mm=self.sit_spin.value(), stand_height_mm=self.stand_spin.value(),
+            sit_minutes=interval or self.sit_min.value(),
+            stand_minutes=interval or self.stand_min.value(),
+            align=ALIGNS[self.align_combo.currentIndex()][1],
+            mode=MODES[self.mode_combo.currentIndex()][1],
+            countdown_seconds=self.countdown_spin.value(),
+            skip_when_away=self.away_switch.isChecked(),
+            away_idle_minutes=self.away_min.value(),
+            working_hours_enabled=self.work_switch.isChecked(),
+            working_start=self.work_start.time.toString("HH:mm"),
+            working_end=self.work_end.time.toString("HH:mm"),
+            working_weekdays_only=self.weekdays.isChecked(),
+            start_with_windows=self.autostart_switch.isChecked(),
+        )
+
+    def _save(self):
+        s = self._collect()
+        if s.stand_height_mm - s.sit_height_mm < 100:
+            InfoBar.error("Check the heights", "Standing height must be at least 100 mm above sitting height.",
+                          parent=self, duration=5000)
+            return
+        self._settings = s
+        self.saved.emit(s)
+        InfoBar.success("Settings saved", "", parent=self, duration=2000)
+
+    # ----- desk callbacks (called by the app) -----
+    def on_height(self, mm: float):
+        self._current_height = mm
+        self.height_label.setText(f"{mm:.0f} mm")
+
+    def on_connection(self, ok: bool, message: str):
+        if not ok:
+            self.height_label.setText("Not reachable")
+
+    def on_scan(self, found: list):
+        self.scan_btn.setEnabled(True)
+        self.scan_btn.setText("Find desk")
+        self.desk_combo.clear()
+        self._found = list(found)
+        if found:
+            self.desk_combo.addItems([n for n, _ in found])
+            self.desk_combo.setCurrentIndex(0)
+        else:
+            self.desk_combo.addItem("No desk found")
+
+    # ----- ui helpers -----
+    def _scan(self):
+        self.scan_btn.setEnabled(False)
+        self.scan_btn.setText("Searching…")
+        self.request_scan.emit()
+
+    def _use_current(self, spin: NumberBox):
+        if self._current_height is None:
+            self.request_height.emit()
+            return
+        spin.setValue(int(round(self._current_height / 5) * 5))
+
+    def _sync_visibility(self, *_):
+        custom = INTERVALS[self.interval_combo.currentIndex()][1] is None
+        self.sit_min_row.setVisible(custom)
+        self.stand_min_row.setVisible(custom)
+        self.countdown_row.setVisible(MODES[self.mode_combo.currentIndex()][1] == "auto")
+        self.away_row.setVisible(self.away_switch.isChecked())
+        work = self.work_switch.isChecked()
+        self.work_time_row.setVisible(work)
+        self.weekdays_row.setVisible(work)
+
+    def _apply_theme(self):
+        self.setStyleSheet("SettingsWindow{background:%s}" % ("#202020" if isDarkTheme() else "#f3f3f3"))
+
+    def showEvent(self, e):
+        self._apply_theme()
+        self.load(self._settings)
+        self.request_height.emit()
+        super().showEvent(e)

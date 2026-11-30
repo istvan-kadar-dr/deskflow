@@ -1,0 +1,66 @@
+"""Persistent settings stored as JSON in %APPDATA%\\Deskflow."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+APP_NAME = "Deskflow"
+APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
+CONFIG_PATH = APP_DIR / "config.json"
+LOG_PATH = APP_DIR / "deskflow.log"
+
+MIN_HEIGHT_MM = 620
+MAX_HEIGHT_MM = 1270
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Settings:
+    # Desk
+    desk_address: str = ""
+    desk_name: str = ""
+    sit_height_mm: int = 780
+    stand_height_mm: int = 1100
+
+    # Schedule
+    sit_minutes: int = 60
+    stand_minutes: int = 60
+    align: str = "none"  # "none" | "half_hour" | "hour"
+    mode: str = "auto"  # "auto" | "reminder"
+    countdown_seconds: int = 10
+
+    # Behaviour
+    skip_when_away: bool = True
+    away_idle_minutes: int = 5
+    working_hours_enabled: bool = False
+    working_start: str = "09:00"
+    working_end: str = "17:00"
+    working_weekdays_only: bool = True
+
+    # General
+    start_with_windows: bool = True
+    first_run_done: bool = False
+
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def load(cls) -> "Settings":
+        try:
+            data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return cls()
+        except Exception:
+            log.exception("Could not read config, using defaults")
+            return cls()
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+    def save(self) -> None:
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = CONFIG_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        tmp.replace(CONFIG_PATH)

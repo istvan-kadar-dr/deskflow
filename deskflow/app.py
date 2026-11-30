@@ -1,0 +1,342 @@
+"""Deskflow tray application."""
+from __future__ import annotations
+
+import logging
+import sys
+from datetime import datetime, timedelta
+
+from PySide6.QtCore import QLockFile, QObject, QTimer
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from qfluentwidgets import Action, FluentIcon, SystemTrayMenu, Theme, setTheme, setThemeColor
+
+from . import autostart, icons
+from .config import APP_DIR, LOG_PATH, Settings
+from .desk import DeskController, MoveResult
+from .popup import SwitchPopup
+from .scheduler import (SIT, STAND, next_switch, other, state_for_height, user_is_away,
+                        within_working_hours)
+from .settings_window import SettingsWindow
+
+log = logging.getLogger("deskflow")
+TICK_MS = 15_000
+SNOOZE = timedelta(minutes=5)
+
+
+class DeskflowApp(QObject):
+    def __init__(self, app: QApplication):
+        super().__init__()
+        self.app = app
+        self.s = Settings.load()
+
+        self.state = SIT
+        self.last_change = datetime.now()
+        self.snooze_until: datetime | None = None
+        self.paused_until: datetime | None = None
+        self.blocked_reason: str | None = None  # set after a failed move; needs the user to resume
+        self.reachable = True
+        self.was_away = False
+        self.pending_check = False   # waiting for a height read before prompting
+        self.prompt_open = False
+        self.target: str | None = None
+        self._first_scan = False
+
+        self.desk = DeskController(self.s.desk_address)
+        self.popup = SwitchPopup()
+        self.settings_win = SettingsWindow(self.s)
+
+        self.tray = QSystemTrayIcon(self)
+        self.menu = SystemTrayMenu(parent=None)
+        self._build_menu()
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self._on_tray_activated)
+
+        # signals
+        self.desk.height_read.connect(self._on_height)
+        self.desk.move_finished.connect(self._on_move_finished)
+        self.desk.connection_changed.connect(self._on_connection)
+        self.desk.scan_finished.connect(self._on_scan)
+        self.desk.height_read.connect(self.settings_win.on_height)
+        self.desk.connection_changed.connect(self.settings_win.on_connection)
+        self.desk.scan_finished.connect(self.settings_win.on_scan)
+        self.settings_win.request_scan.connect(self.desk.scan)
+        self.settings_win.request_height.connect(self.desk.read_height)
+        self.settings_win.saved.connect(self._on_settings_saved)
+        self.settings_win.request_move.connect(self._test_move)
+        self.popup.go.connect(self._on_go)
+        self.popup.snooze.connect(self._on_snooze)
+        self.popup.dismiss.connect(self._on_dismiss)
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(TICK_MS)
+        self.timer.timeout.connect(self._tick)
+
+    # ----- startup -----
+    def start(self):
+        if not self.s.first_run_done:
+            autostart.set_enabled(self.s.start_with_windows)
+            self.s.first_run_done = True
+            self.s.save()
+        self._refresh_ui()
+        self.tray.show()
+        if self.s.desk_address:
+            self.desk.read_height()
+        else:
+            self._first_scan = True
+            self.desk.scan()
+        self.timer.start()
+
+    # ----- menu -----
+    def _build_menu(self):
+        m = self.menu
+        self.status_action = Action(FluentIcon.INFO, "")
+        self.status_action.setEnabled(False)
+        m.addAction(self.status_action)
+        m.addSeparator()
+        self.switch_action = Action(FluentIcon.UP, "Switch now", triggered=self._switch_now)
+        self.pause_hour_action = Action(FluentIcon.PAUSE, "Pause for 1 hour", triggered=lambda: self._pause(timedelta(hours=1)))
+        self.pause_day_action = Action(FluentIcon.QUIET_HOURS, "Pause until tomorrow", triggered=self._pause_until_tomorrow)
+        self.resume_action = Action(FluentIcon.PLAY, "Resume", triggered=self._resume)
+        m.addActions([self.switch_action, self.pause_hour_action, self.pause_day_action, self.resume_action])
+        m.addSeparator()
+        m.addAction(Action(FluentIcon.SETTING, "Settings", triggered=self._open_settings))
+        m.addAction(Action(FluentIcon.POWER_BUTTON, "Quit", triggered=self._quit))
+
+    def _on_tray_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self._open_settings()
+
+    def _open_settings(self):
+        self.settings_win.show()
+        self.settings_win.raise_()
+        self.settings_win.activateWindow()
+
+    # ----- ui state -----
+    def _due(self) -> datetime:
+        if self.snooze_until:
+            return self.snooze_until
+        return next_switch(self.last_change, self.state, self.s)
+
+    def _refresh_ui(self):
+        pos = "Standing" if self.state == STAND else "Sitting"
+        if self.blocked_reason:
+            badge, status = "error", "Stopped: needs your attention"
+        elif not self.s.desk_address:
+            badge, status = "error", "No desk selected"
+        elif not self.reachable:
+            badge, status = "error", f"{pos} · desk not reachable"
+        elif self.paused_until:
+            badge, status = "paused", f"{pos} · paused until {self.paused_until:%H:%M}"
+        else:
+            nxt = "standing" if other(self.state) == STAND else "sitting"
+            badge, status = None, f"{pos} · {nxt} at {self._due():%H:%M}"
+        self.tray.setIcon(icons.tray_icon(self.state, badge))
+        self.tray.setToolTip(f"Deskflow\n{status}")
+        self.status_action.setText(status)
+        self.switch_action.setText("Stand up now" if self.state == SIT else "Sit down now")
+        self.switch_action.setIcon(FluentIcon.UP if self.state == SIT else FluentIcon.DOWN)
+        paused = bool(self.paused_until or self.blocked_reason)
+        self.resume_action.setVisible(paused)
+        self.pause_hour_action.setVisible(not paused)
+        self.pause_day_action.setVisible(not paused)
+
+    # ----- scheduling -----
+    def _tick(self):
+        now = datetime.now()
+        if self.desk.busy or self.prompt_open or self.pending_check or self.blocked_reason:
+            return
+        if not self.s.desk_address:
+            return
+        if self.paused_until:
+            if now < self.paused_until:
+                return
+            self.paused_until = None
+            self.last_change = now
+        if not within_working_hours(now, self.s):
+            self.last_change = now
+            self.snooze_until = None
+            self._refresh_ui()
+            return
+        if user_is_away(self.s):
+            self.was_away = True
+            return
+        if self.was_away:
+            self.was_away = False
+            if now >= self._due():  # the switch time passed while away: start a fresh cycle
+                self.last_change = now
+                self.snooze_until = None
+                self._refresh_ui()
+                return
+        if now >= self._due():
+            # Read the real height first, in case the desk was moved by hand.
+            self.pending_check = True
+            self.desk.read_height()
+        self._refresh_ui()
+
+    def _on_height(self, mm: float):
+        if self.desk.busy or self.prompt_open:  # a move is in progress; its result decides the state
+            return
+        actual = state_for_height(mm, self.s)
+        if self.pending_check:
+            self.pending_check = False
+            if actual != self.state:
+                log.info("Desk was moved by hand to %s", actual)
+                self.state = actual
+                self.last_change = datetime.now()
+                self.snooze_until = None
+            else:
+                self._prompt(other(self.state))
+        elif actual != self.state:
+            self.state = actual
+            self.last_change = datetime.now()
+        self._refresh_ui()
+
+    def _on_connection(self, ok: bool, message: str):
+        was = self.reachable
+        self.reachable = ok
+        if not ok:
+            self.pending_check = False
+            if was:
+                self.tray.showMessage("Deskflow", message, QSystemTrayIcon.MessageIcon.Warning, 6000)
+        self._refresh_ui()
+
+    def _on_scan(self, found: list):
+        if not self._first_scan:
+            return
+        self._first_scan = False
+        if len(found) >= 1:
+            self.s.desk_name, self.s.desk_address = found[0]
+            self.s.save()
+            self.desk.address = self.s.desk_address
+            self.tray.showMessage("Deskflow", f"Connected to {self.s.desk_name}.",
+                                  QSystemTrayIcon.MessageIcon.Information, 5000)
+            self.desk.read_height()
+        else:
+            self.tray.showMessage("Deskflow", "No desk found. Open Settings to search again.",
+                                  QSystemTrayIcon.MessageIcon.Warning, 8000)
+        self._refresh_ui()
+
+    # ----- prompting & moving -----
+    def _prompt(self, target: str):
+        self.target = target
+        self.prompt_open = True
+        minutes = int((datetime.now() - self.last_change).total_seconds() // 60)
+        self.popup.ask(target, self.s.mode == "auto", self.s.countdown_seconds, minutes)
+
+    def _on_go(self):
+        target = self.target or other(self.state)
+        height = self.s.stand_height_mm if target == STAND else self.s.sit_height_mm
+        self._start_move(target, height)
+
+    def _start_move(self, target: str, height: int):
+        self.target = target
+        self.prompt_open = True
+        self.popup.show_moving(target)
+        log.info("Moving to %s (%s mm)", target, height)
+        self.desk.move_to(height)
+
+    def _test_move(self, target: str, height: int):
+        """Move requested from the settings window (uses the not-yet-saved heights)."""
+        if self.desk.busy or self.prompt_open:
+            return
+        self._start_move(target, height)
+
+    def _on_move_finished(self, result: MoveResult):
+        self.prompt_open = False
+        self.snooze_until = None
+        target = self.target or other(self.state)
+        self.target = None
+        if result.ok:
+            self.state = target
+            self.last_change = datetime.now()
+            self.popup.show_message("You're standing now" if target == STAND else "You're sitting now",
+                                    f"Next switch at {self._due():%H:%M}", 4000)
+        else:
+            if result.height_mm is not None:
+                self.state = state_for_height(result.height_mm, self.s)
+            self.last_change = datetime.now()
+            if self.reachable:
+                self.blocked_reason = result.message
+                self.popup.show_message("Desk stopped", result.message +
+                                        " Automatic switching is paused. Use Resume in the tray menu.", 0)
+                QTimer.singleShot(20_000, self.popup.hide)
+            else:
+                self.popup.hide()
+        self._refresh_ui()
+
+    def _on_snooze(self):
+        self.prompt_open = False
+        self.snooze_until = datetime.now() + SNOOZE
+        self._refresh_ui()
+
+    def _on_dismiss(self):
+        self.prompt_open = False
+        self.snooze_until = None
+        self.last_change = datetime.now()
+        self._refresh_ui()
+
+    def _switch_now(self):
+        if self.desk.busy:
+            return
+        self.target = other(self.state)
+        self._on_go()
+
+    # ----- pause / resume -----
+    def _pause(self, delta: timedelta):
+        self.paused_until = datetime.now() + delta
+        self._refresh_ui()
+
+    def _pause_until_tomorrow(self):
+        tomorrow = (datetime.now() + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.paused_until = tomorrow
+        self._refresh_ui()
+
+    def _resume(self):
+        self.paused_until = None
+        self.blocked_reason = None
+        self.snooze_until = None
+        self.last_change = datetime.now()
+        self.desk.read_height()
+        self._refresh_ui()
+
+    # ----- settings -----
+    def _on_settings_saved(self, s: Settings):
+        autostart_changed = s.start_with_windows != self.s.start_with_windows
+        self.s = s
+        s.save()
+        self.desk.address = s.desk_address
+        if autostart_changed:
+            autostart.set_enabled(s.start_with_windows)
+        self.desk.read_height()
+        self._refresh_ui()
+
+    def _quit(self):
+        self.timer.stop()
+        self.tray.hide()
+        self.desk.shutdown()
+        self.app.quit()
+
+
+def main():
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    # Own taskbar identity, so Windows shows Deskflow's icon instead of python's.
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Deskflow.Deskflow")
+    except Exception:  # noqa: BLE001
+        pass
+    logging.basicConfig(filename=LOG_PATH, level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    app.setApplicationName("Deskflow")
+    app.setWindowIcon(icons.app_icon())
+
+    lock = QLockFile(str(APP_DIR / "deskflow.lock"))
+    if not lock.tryLock(100):
+        return 0  # already running
+
+    setTheme(Theme.AUTO)
+    setThemeColor("#1D9E75")
+    deskflow = DeskflowApp(app)
+    deskflow.start()
+    return app.exec()
