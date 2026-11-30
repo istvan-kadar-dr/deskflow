@@ -86,8 +86,8 @@ def load_runtime_state() -> dict:
         return {}
 
 
-def save_runtime_state(state: str, last_change_iso: str) -> None:
+def save_runtime_state(state: str, last_change_iso: str, released: bool) -> None:
     try:
-        _write_json(STATE_PATH, {"state": state, "last_change": last_change_iso})
+        _write_json(STATE_PATH, {"state": state, "last_change": last_change_iso, "released": released})
     except Exception:  # noqa: BLE001
         log.exception("Could not save runtime state")

@@ -9,6 +9,10 @@ Safety principles:
 - If the desk stops early, does not start, moves the wrong way (e.g. someone
   presses the panel) or a move takes too long, we stop and give up. No retries.
 - A STOP command is always sent at the end of a move.
+
+The connection doubles as the lock between computers: the desk accepts one at a
+time and is invisible to others while connected. While `hold` is set it is kept
+open, so only this computer can control the desk.
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ import threading
 from dataclasses import dataclass
 
 from bleak import BleakClient, BleakScanner
+from bleak.exc import BleakBluetoothNotAvailableError, BleakBluetoothNotAvailableReason
 from PySide6.QtCore import QObject, Signal
 
 from .config import IS_MAC, MIN_HEIGHT_MM
@@ -53,6 +58,28 @@ class DeskNotNearby(DeskError):
     """The desk isn't advertising: out of range (e.g. at the office) or busy with another device."""
 
 
+# Link states, as shown to the user
+CONNECTED, CONNECTING, DISCONNECTED = "connected", "connecting", "disconnected"
+NOT_VISIBLE, PROBLEM = "not_visible", "problem"
+NOT_VISIBLE_HINT = ("The desk is out of range, or another device is connected to it. "
+                    "If it's another computer, choose Disconnect there first.")
+
+
+def describe_error(e: Exception) -> str:
+    """Tell 'Bluetooth is off' and 'no permission' apart from desk problems."""
+    if isinstance(e, BleakBluetoothNotAvailableError):
+        if e.reason == BleakBluetoothNotAvailableReason.POWERED_OFF:
+            return "Bluetooth is turned off on this computer."
+        if e.reason == BleakBluetoothNotAvailableReason.NO_BLUETOOTH:
+            return "This computer has no Bluetooth."
+        if e.reason.name.startswith("DENIED"):
+            return ("Deskflow isn't allowed to use Bluetooth. Turn it on under System Settings > "
+                    "Privacy & Security > Bluetooth." if IS_MAC else
+                    "Deskflow isn't allowed to use Bluetooth. Check the Windows privacy settings.")
+        return "Bluetooth isn't available right now."
+    return str(e) or type(e).__name__
+
+
 @dataclass
 class MoveResult:
     ok: bool
@@ -79,6 +106,8 @@ class DeskController(QObject):
     not_nearby = Signal()  # the desk wasn't seen at all
     probe_finished = Signal(bool)  # light presence check: desk seen?
     scan_finished = Signal(list)  # [(name, address)]
+    scan_failed = Signal(str)
+    link_changed = Signal(str, str)  # link state, detail
 
     def __init__(self, address: str = "", parent=None):
         super().__init__(parent)
@@ -88,6 +117,9 @@ class DeskController(QObject):
         self._thread.start()
         self._lock = asyncio.Lock()
         self._busy = False
+        self.hold = True  # keep the connection open between operations
+        self._client: BleakClient | None = None
+        self.link = DISCONNECTED
 
     @property
     def busy(self) -> bool:
@@ -107,12 +139,98 @@ class DeskController(QObject):
         """Listen briefly for the desk's advertisement, without connecting."""
         self._submit(self._probe_job())
 
+    def release(self) -> None:
+        """Disconnect, after any running move, so another device can use the desk."""
+        self.hold = False
+        self._submit(self._release_job())
+
+    def set_address(self, address: str) -> None:
+        if address != self.address:
+            self.address = address
+            self._submit(self._drop_job())
+
     def shutdown(self) -> None:
+        self.hold = False
+        future = asyncio.run_coroutine_threadsafe(self._release_job(), self._loop)
+        try:
+            future.result(timeout=3)
+        except Exception:  # noqa: BLE001  (a move is running; the process exit drops the link)
+            log.warning("Could not disconnect cleanly")
         self._loop.call_soon_threadsafe(self._loop.stop)
 
     # ----- internals (BLE thread) -----
     def _submit(self, coro) -> None:
         asyncio.run_coroutine_threadsafe(coro, self._loop)
+
+    def _set_link(self, state: str, detail: str = "") -> None:
+        if state != self.link:
+            log.info("Desk link: %s %s", state, detail)
+        self.link = state
+        self.link_changed.emit(state, detail)
+
+    def _on_disconnect(self, client: BleakClient) -> None:
+        if client is self._client:  # not one we let go of ourselves
+            self._client = None
+            self._set_link(DISCONNECTED, "The connection to the desk was lost.")
+
+    async def _acquire(self) -> BleakClient:
+        """The open connection if it still answers, else a new one. Nothing has been written to the desk yet."""
+        client = self._client
+        if client is not None:
+            try:
+                if client.is_connected and client.address == self.address:
+                    await asyncio.wait_for(self._read(client), 5)
+                    return client
+            except Exception as e:  # noqa: BLE001
+                log.info("Open connection no longer answers: %s", type(e).__name__)
+            await self._drop()
+        self._set_link(CONNECTING)
+        client = None
+        try:
+            client = await self._connect()
+            await self._ensure_paired(client)
+        except BaseException as e:
+            if client is not None:
+                await self._close(client)
+            if isinstance(e, DeskNotNearby):
+                self._set_link(NOT_VISIBLE, NOT_VISIBLE_HINT)
+            elif isinstance(e, Exception):
+                self._set_link(PROBLEM, describe_error(e))
+            raise
+        if not client.is_connected:
+            self._set_link(DISCONNECTED, "The connection to the desk was lost.")
+            raise DeskError("The connection to the desk was lost.")
+        self._client = client
+        self._set_link(CONNECTED)
+        return client
+
+    async def _done(self) -> None:
+        if not self.hold and self._client is not None:
+            await self._drop()
+            self._set_link(DISCONNECTED)
+
+    async def _drop(self) -> None:
+        client, self._client = self._client, None
+        if client is not None:
+            await self._close(client)
+
+    @staticmethod
+    async def _close(client: BleakClient) -> None:
+        try:
+            await client.disconnect()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Disconnect failed: %s", e)
+
+    async def _release_job(self) -> None:
+        async with self._lock:
+            if not self.hold:  # not asked to connect again in the meantime
+                await self._drop()
+                self._set_link(DISCONNECTED)
+
+    async def _drop_job(self) -> None:
+        async with self._lock:
+            await self._drop()
+            self._set_link(DISCONNECTED)
 
     async def _connect(self) -> BleakClient:
         if not self.address:
@@ -127,7 +245,7 @@ class DeskController(QObject):
         last_err: Exception | None = None
         for attempt in range(1, CONNECT_ATTEMPTS + 1):
             try:
-                client = BleakClient(device, timeout=15.0)
+                client = BleakClient(device, timeout=15.0, disconnected_callback=self._on_disconnect)
                 await client.connect()
                 return client
             except Exception as e:  # noqa: BLE001
@@ -163,12 +281,11 @@ class DeskController(QObject):
     async def _read_height_job(self) -> None:
         async with self._lock:
             try:
-                client = await self._connect()
                 try:
-                    await self._ensure_paired(client)
+                    client = await self._acquire()
                     pos, _ = await self._read(client)
                 finally:
-                    await client.disconnect()
+                    await self._done()
                 mm = raw_to_mm(pos)
                 self.connection_changed.emit(True, "")
                 self.height_read.emit(mm)
@@ -176,7 +293,7 @@ class DeskController(QObject):
                 self.not_nearby.emit()
             except Exception as e:  # noqa: BLE001
                 log.warning("Read height failed: %s", e)
-                self.connection_changed.emit(False, str(e))
+                self.connection_changed.emit(False, describe_error(e))
 
     async def _move_job(self, target_mm: float) -> None:
         async with self._lock:
@@ -188,19 +305,18 @@ class DeskController(QObject):
                 self.not_nearby.emit()
             except Exception as e:  # noqa: BLE001
                 log.exception("Move failed")
-                result = MoveResult(False, None, str(e))
-                self.connection_changed.emit(False, str(e))
+                result = MoveResult(False, None, describe_error(e))
+                self.connection_changed.emit(False, describe_error(e))
             finally:
                 self._busy = False
             log.info("Move result: %s", result)
             self.move_finished.emit(result)
 
     async def _move(self, target_mm: float) -> MoveResult:
-        client = await self._connect()
+        client = await self._acquire()
         self.connection_changed.emit(True, "")
         last_pos = None
         try:
-            await self._ensure_paired(client)
             target = mm_to_raw(target_mm)
             start, _ = await self._read(client)
             last_pos = start
@@ -254,7 +370,7 @@ class DeskController(QObject):
                 log.warning("Could not send STOP")
             if last_pos is not None:
                 self.height_read.emit(raw_to_mm(last_pos))
-            await client.disconnect()
+            await self._done()
 
     async def _probe_job(self) -> None:
         async with self._lock:
@@ -278,4 +394,6 @@ class DeskController(QObject):
                         found.append((name or dev.address, dev.address))
             except Exception as e:  # noqa: BLE001
                 log.warning("Scan failed: %s", e)
+                self.scan_failed.emit(describe_error(e))
+                return
             self.scan_finished.emit(found)

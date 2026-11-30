@@ -12,7 +12,7 @@ from qfluentwidgets import Action, FluentIcon, SystemTrayMenu, Theme, setFontFam
 
 from . import autostart, icons
 from .config import APP_DIR, IS_MAC, LOG_PATH, Settings, load_runtime_state, save_runtime_state
-from .desk import DeskController, MoveResult
+from .desk import (CONNECTED, CONNECTING, NOT_VISIBLE, PROBLEM, DeskController, MoveResult)
 from .popup import SwitchPopup
 from .scheduler import (SIT, STAND, duration_for, next_switch, other, state_for_height, user_is_away,
                         within_working_hours)
@@ -41,6 +41,11 @@ class DeskflowApp(QObject):
         except (KeyError, ValueError, TypeError):
             self._last_change = datetime.now()
         self._initial_read = True
+        # Set when the user disconnects here: another computer may control the desk, this one leaves it alone.
+        self.released = bool(saved.get("released"))
+        self._link_detail = ""
+        self._user_connect = False  # the user asked to connect and wants to hear if it fails
+        self._let_go = False  # disconnected because the user left
         self.snooze_until: datetime | None = None
         self.paused_until: datetime | None = None
         self.blocked_reason: str | None = None  # set after a failed move; needs the user to resume
@@ -84,11 +89,16 @@ class DeskflowApp(QObject):
         self.desk.probe_finished.connect(self._on_probe)
         self.probe_timer.timeout.connect(self.desk.probe)
         self.desk.scan_finished.connect(self._on_scan)
+        self.desk.scan_failed.connect(self._on_scan_failed)
+        self.desk.link_changed.connect(self._on_link)
+        self.desk.scan_failed.connect(self.settings_win.on_scan_failed)
+        self.settings_win.request_connect.connect(self._connect_here)
+        self.settings_win.request_disconnect.connect(self._disconnect_here)
         self.desk.height_read.connect(self.settings_win.on_height)
         self.desk.connection_changed.connect(self.settings_win.on_connection)
         self.desk.scan_finished.connect(self.settings_win.on_scan)
         self.settings_win.request_scan.connect(self.desk.scan)
-        self.settings_win.request_height.connect(self.desk.read_height)
+        self.settings_win.request_height.connect(self._read_height)
         self.settings_win.saved.connect(self._on_settings_saved)
         self.settings_win.request_move.connect(self._test_move)
         self.popup.go.connect(self._on_go)
@@ -110,7 +120,8 @@ class DeskflowApp(QObject):
         if IS_MAC and not self.s.desk_address:
             self._open_settings()  # menu bar icons are easy to miss; heights need setting anyway
         if self.s.desk_address:
-            self.desk.read_height()
+            self.desk.hold = not self.released
+            self._read_height()
         else:
             self._first_scan = True
             self.desk.scan()
@@ -129,6 +140,8 @@ class DeskflowApp(QObject):
         self.resume_action = Action(FluentIcon.PLAY, "Resume", triggered=self._resume)
         m.addActions([self.switch_action, self.pause_hour_action, self.pause_day_action, self.resume_action])
         m.addSeparator()
+        self.connect_action = Action(FluentIcon.LINK, "Connect", triggered=self._toggle_link)
+        m.addAction(self.connect_action)
         # Kept as attributes: QMenu doesn't own its actions, so they would be garbage collected.
         self.settings_action = Action(FluentIcon.SETTING, "Settings", triggered=self._open_settings)
         self.quit_action = Action(FluentIcon.POWER_BUTTON, "Quit", triggered=self._quit)
@@ -164,7 +177,9 @@ class DeskflowApp(QObject):
 
     def _refresh_ui(self):
         pos = "Standing" if self.state == STAND else "Sitting"
-        if not self.desk_nearby and self.s.desk_address:
+        if self.released:
+            badge, status = "away", "Disconnected on this computer"
+        elif not self.desk_nearby and self.s.desk_address:
             badge = "away"
             if self.paused_until:
                 status = f"Desk not nearby · paused until {self.paused_until:%H:%M}"
@@ -188,11 +203,84 @@ class DeskflowApp(QObject):
         self.status_action.setText(status)
         self.switch_action.setText("Stand up now" if self.state == SIT else "Sit down now")
         self.switch_action.setIcon(FluentIcon.UP if self.state == SIT else FluentIcon.DOWN)
-        self.switch_action.setVisible(self.desk_nearby)
+        self.switch_action.setVisible(self.desk_nearby and not self.released)
+        self._refresh_link()
         paused = bool(self.paused_until or self.blocked_reason)
         self.resume_action.setVisible(paused)
-        self.pause_hour_action.setVisible(not paused)
-        self.pause_day_action.setVisible(not paused)
+        self.pause_hour_action.setVisible(not paused and not self.released)
+        self.pause_day_action.setVisible(not paused and not self.released)
+        self.resume_action.setVisible(paused and not self.released)
+
+    # ----- connection: whoever holds it controls the desk -----
+    def _refresh_link(self):
+        link = self.desk.link
+        if not self.s.desk_address:
+            title, detail = "No desk selected", "Click Find desk, then Save."
+        elif link == CONNECTED:
+            title, detail = "Connected: this computer controls the desk", ""
+        elif link == CONNECTING:
+            title, detail = "Connecting", ""
+        elif self.released:
+            title, detail = "Disconnected", "Deskflow leaves the desk alone here, so another computer can use it."
+        elif link in (NOT_VISIBLE, PROBLEM):
+            title, detail = ("Desk not visible" if link == NOT_VISIBLE else "Can't connect"), self._link_detail
+        else:
+            title, detail = "Not connected", self._link_detail or "Connects by itself while you're at this computer."
+        self.settings_win.set_link(link, title, detail, wanted=bool(self.s.desk_address) and not self.released)
+        self.connect_action.setText("Disconnect from desk" if link == CONNECTED else
+                                    "Connecting…" if link == CONNECTING else "Connect to desk")
+        self.connect_action.setEnabled(link != CONNECTING and bool(self.s.desk_address))
+
+    def _on_link(self, state: str, detail: str):
+        self._link_detail = detail
+        if self._user_connect and state in (CONNECTED, NOT_VISIBLE, PROBLEM):
+            self._user_connect = False
+            if state != CONNECTED:
+                self.tray.showMessage("Deskflow", detail, QSystemTrayIcon.MessageIcon.Warning, 8000)
+        self._refresh_ui()
+
+    def _toggle_link(self):
+        if self.desk.link == CONNECTED:
+            self._disconnect_here()
+        else:
+            self._connect_here()
+
+    def _set_released(self, value: bool):
+        self.released = value
+        save_runtime_state(self.state, self._last_change.isoformat(timespec="seconds"), value)
+
+    def _connect_here(self):
+        if not self.s.desk_address:
+            return
+        if self.released:
+            log.info("Connect chosen on this computer")
+            self._set_released(False)
+            self._returning = self.desk_nearby  # start a fresh cycle from the desk's real position
+        self._initial_read = False
+        self._user_connect = True
+        self.desk.hold = True
+        self.retry_after = None
+        self.desk.read_height()
+        self._refresh_ui()
+
+    def _disconnect_here(self):
+        log.info("Disconnect chosen on this computer")
+        self._set_released(True)
+        self._initial_read = self.pending_check = self._returning = False
+        self.desk_nearby, self.reachable = True, True
+        self.snooze_until = self.retry_after = self.office_snooze = None
+        self.probe_timer.stop()
+        if not self.popup.moving:  # a running move finishes (with its STOP) before the release
+            self.popup.cancel()
+            self.prompt_open = False
+        self.prompt_kind = "desk"
+        self.desk.release()
+        self._refresh_ui()
+
+    def _read_height(self):
+        if not self.released:
+            self.desk.read_height()
+        self._refresh_ui()
 
     # ----- scheduling -----
     @property
@@ -202,7 +290,7 @@ class DeskflowApp(QObject):
     @last_change.setter
     def last_change(self, value: datetime):
         self._last_change = value
-        save_runtime_state(self.state, value.isoformat(timespec="seconds"))
+        save_runtime_state(self.state, value.isoformat(timespec="seconds"), self.released)
         log.info("Now %s since %s; next switch due %s", self.state, f"{value:%H:%M:%S}",
                  f"{self._due():%H:%M}")
 
@@ -213,7 +301,11 @@ class DeskflowApp(QObject):
             log.exception("Scheduler tick failed")
 
     def _tick_inner(self):
+        if self.released:
+            return
         now = datetime.now()
+        if self._hold_while_present():
+            return
         if (self.desk.busy or self.prompt_open or self.pending_check or self.blocked_reason
                 or self._initial_read or not self.s.desk_address):
             return
@@ -250,6 +342,27 @@ class DeskflowApp(QObject):
             self.pending_check = True
             self.desk.read_height()
         self._refresh_ui()
+
+    def _hold_while_present(self) -> bool:
+        """Keep the desk connected while the user is here; let go when they leave. True if it just acted."""
+        if self.desk.busy or self.prompt_open or self.pending_check or not self.s.desk_address:
+            return False
+        if user_is_away(self.s):
+            if not self._let_go:
+                self._let_go = True
+                log.info("User away; letting go of the desk")
+                self.desk.release()
+            return False
+        self.desk.hold = True
+        if self._let_go:
+            self._let_go = False
+            if not self.desk_nearby:
+                self.desk.probe()  # back at this computer: look right away
+        if (self.desk_nearby and self.desk.link not in (CONNECTED, CONNECTING) and not self._initial_read
+                and not (self.retry_after and datetime.now() < self.retry_after)):
+            self.desk.read_height()
+            return True
+        return False
 
     def _presence(self, now: datetime) -> str:
         """'away', 'back_after_break' (absent at least one sitting period), or 'present'."""
@@ -288,7 +401,7 @@ class DeskflowApp(QObject):
         self._returning = False
         self.pending_check = False
         self._initial_read = False
-        if not self.desk_nearby:
+        if not self.desk_nearby or self.released:
             return
         self.desk_nearby = False
         self.office_last, self.office_snooze = datetime.now(), None
@@ -297,12 +410,13 @@ class DeskflowApp(QObject):
         if not quiet:
             extra = " Meanwhile, you'll get a short movement break now and then." if self.s.away_reminders else ""
             self.tray.showMessage("Deskflow",
-                                  "Desk not nearby. Deskflow will reconnect automatically when you're back." + extra,
+                                  "Desk not visible: out of range, or another device is connected to it. "
+                                  "Deskflow will reconnect by itself." + extra,
                                   QSystemTrayIcon.MessageIcon.Information, 8000)
         self._refresh_ui()
 
     def _on_probe(self, found: bool):
-        if found and not self.desk_nearby:
+        if found and not self.desk_nearby and not self.released and not self._let_go:
             self._desk_seen()
             self.desk.read_height()
 
@@ -322,7 +436,7 @@ class DeskflowApp(QObject):
         self._refresh_ui()
 
     def _on_height(self, mm: float):
-        if self.desk.busy or self.prompt_open:  # a move is in progress; its result decides the state
+        if self.released or self.desk.busy or self.prompt_open:  # a move is in progress; its result decides the state
             return
         actual = state_for_height(mm, self.s)
         if self._returning:
@@ -363,6 +477,8 @@ class DeskflowApp(QObject):
         self._refresh_ui()
 
     def _on_connection(self, ok: bool, message: str):
+        if self.released:
+            return
         was = self.reachable
         self.reachable = ok
         if ok:
@@ -376,6 +492,11 @@ class DeskflowApp(QObject):
                 self.tray.showMessage("Deskflow", message, QSystemTrayIcon.MessageIcon.Warning, 6000)
         self._refresh_ui()
 
+    def _on_scan_failed(self, message: str):
+        if self._first_scan:
+            self._first_scan = False
+            self.tray.showMessage("Deskflow", message, QSystemTrayIcon.MessageIcon.Warning, 8000)
+
     def _on_scan(self, found: list):
         if not self._first_scan:
             return
@@ -383,7 +504,7 @@ class DeskflowApp(QObject):
         if len(found) >= 1:
             self.s.desk_name, self.s.desk_address = found[0]
             self.s.save()
-            self.desk.address = self.s.desk_address
+            self.desk.set_address(self.s.desk_address)
             self.tray.showMessage("Deskflow", f"Connected to {self.s.desk_name}.",
                                   QSystemTrayIcon.MessageIcon.Information, 5000)
             self.desk.read_height()
@@ -411,6 +532,8 @@ class DeskflowApp(QObject):
             self.popup.show_message("Nice one", f"Next move break at {self._office_due():%H:%M}", 4000)
             self._refresh_ui()
             return
+        if self.released:
+            return
         target = self.target or other(self.state)
         height = self.s.stand_height_mm if target == STAND else self.s.sit_height_mm
         self._start_move(target, height)
@@ -424,7 +547,7 @@ class DeskflowApp(QObject):
 
     def _test_move(self, target: str, height: int):
         """Move requested from the settings window (uses the not-yet-saved heights)."""
-        if self.desk.busy or self.prompt_open:
+        if self.desk.busy or self.prompt_open or self.released:
             return
         self.current_tip = None
         self.popup.clear_tip()
@@ -436,6 +559,12 @@ class DeskflowApp(QObject):
         target = self.target or other(self.state)
         self.target = None
         tip, self.current_tip = self.current_tip, None
+        if self.released:  # disconnected during the move
+            if result.height_mm is not None:
+                self.state = state_for_height(result.height_mm, self.s)
+            self.popup.cancel()
+            self._refresh_ui()
+            return
         if result.not_nearby:  # the desk vanished (e.g. laptop taken away): not a stuck desk
             self.popup.hide()
             self._refresh_ui()
@@ -478,7 +607,7 @@ class DeskflowApp(QObject):
         self._refresh_ui()
 
     def _switch_now(self):
-        if self.desk.busy or not self.desk_nearby:
+        if self.desk.busy or self.popup.moving and self.prompt_open or not self.desk_nearby or self.released:
             return
         target = other(self.state)
         height = self.s.stand_height_mm if target == STAND else self.s.sit_height_mm
@@ -499,18 +628,17 @@ class DeskflowApp(QObject):
         self.blocked_reason = None
         self.snooze_until = None
         self.last_change = datetime.now()
-        self.desk.read_height()
-        self._refresh_ui()
+        self._read_height()
 
     # ----- settings -----
     def _on_settings_saved(self, s: Settings):
         autostart_changed = s.start_with_windows != self.s.start_with_windows
         self.s = s
         s.save()
-        self.desk.address = s.desk_address
+        self.desk.set_address(s.desk_address)
         if autostart_changed:
             autostart.set_enabled(s.start_with_windows)
-        self.desk.read_height()
+        self._read_height()
         self._refresh_ui()
 
     def _quit(self):

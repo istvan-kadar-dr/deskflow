@@ -53,6 +53,7 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
   - An optional working-hours window.
 - **Follows you:** move the desk by hand with its panel, and Deskflow notices and restarts the timer from there.
 - **Away from your desk:** take your laptop to the office and Deskflow notices the desk isn't nearby. You get one notification, the icon turns grey, and it quietly looks for the desk every few minutes. It reconnects by itself when you're back. Meanwhile it can still remind you to get up for a minute, with a healthy tip, on the same rhythm (or stay quiet, your choice).
+- **One computer in control:** Settings and the menu show whether this computer is connected to the desk, with a *Connect* / *Disconnect* button. The desk accepts one connection at a time, so whichever computer holds it is the only one that can move the desk.
 - **Easy setup:** it finds the desk by itself. Set a height with the desk panel, then click *Use current*. Use the *Sit* and *Stand* test buttons to try both heights before saving.
 
 | Settings on Windows | Settings on macOS |
@@ -144,14 +145,14 @@ Reading the height needs a paired (encrypted) connection. macOS has no API to st
 ## Before you install
 
 - **Close the IKEA / LINAK phone app.** The desk accepts only one connection at a time.
-- **Run Deskflow on one computer at a time.** Two copies on different computers would each follow their own schedule.
+- **More than one computer?** Use the same Deskflow version on all of them. See [Switching between computers](#switching-between-computers).
 - You need **Python 3.12 or newer**.
 
 ## Install on Windows
 
 **1. Pair the desk (once)**
 
-Hold the Bluetooth button on the desk panel until the blue light blinks, then add the device in Windows Bluetooth settings. Windows showing **"Not connected"** afterwards is normal for Bluetooth LE devices. Deskflow connects only while it reads or moves the desk.
+Hold the Bluetooth button on the desk panel until the blue light blinks, then add the device in Windows Bluetooth settings. Windows showing **"Not connected"** afterwards is normal for Bluetooth LE devices. Deskflow connects by itself and shows the real state in its settings.
 
 **2. Install and run**
 
@@ -208,13 +209,22 @@ Then [set your heights](#set-your-heights).
 
 That's it. Now get back to work, and Deskflow will tell you when to move.
 
+## Switching between computers
+
+Deskflow keeps the desk connected while you're at the computer. Meanwhile other devices can't see the desk, so only this computer controls it.
+
+- **To hand the desk over,** choose **Disconnect** on the first computer and **Connect** on the second. A disconnected computer leaves the desk alone, also after a restart, until you choose *Connect* there.
+- **It also happens by itself:** with *Skip when I'm away* on, Deskflow lets go of the desk when the computer is locked or idle. A computer you haven't disconnected connects when you're back at it and the desk is free.
+- **A connected computer can't be pushed off from another one.** Bluetooth has no such command, and the desk doesn't say who is connected to it. Disconnect or lock the first computer.
+- The phone app can't connect either while Deskflow holds the desk. Choose *Disconnect* first.
+
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
-| **No desk found** | Close the phone app and Deskflow on other computers, then hold the Bluetooth button on the panel until the light blinks and search again. |
+| **No desk found, or "Desk not visible"** | Close the phone app and choose *Disconnect* in Deskflow on other computers. If the desk isn't paired yet, then hold the Bluetooth button on the panel until the light blinks and search again. |
 | **macOS: the desk isn't in Bluetooth settings** | That's fine. Pair through Deskflow, as described [above](#install-on-macos). |
-| **macOS: "The desk isn't paired with this Mac"** | Put the desk in pairing mode, click **Read**, and choose **Connect** within 30 seconds. |
+| **macOS: "The desk isn't paired with this Mac"** | Put the desk in pairing mode, click **Connect** in Deskflow, then **Connect** in the macOS dialog within 30 seconds. |
 | **macOS: Bluetooth access was denied** | Turn on Deskflow under *System Settings → Privacy & Security → Bluetooth*, then reopen it. |
 | **macOS: no icon in the menu bar** | With many icons, the notch can hide it. Quit a few other menu bar apps. |
 | **"Desk stopped", switching is paused** | Check that nothing is in the way, then choose *Resume* in the menu. |

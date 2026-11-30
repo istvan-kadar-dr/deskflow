@@ -128,6 +128,10 @@ def app_icon() -> QIcon:
     return _icon_from_svg(_svg(body))
 
 
+def status_dot(color: str) -> QPixmap:
+    return _icon_from_svg(_svg(f'<circle cx="12" cy="12" r="8" fill="{color}"/>'), sizes=(24,)).pixmap(12, 12)
+
+
 def glyph(state: str, color: str, size: int) -> QPixmap:
     base = _STAND if state == "stand" else _SIT
     return _icon_from_svg(_svg(base.format(c=color)), sizes=(size,)).pixmap(size, size)

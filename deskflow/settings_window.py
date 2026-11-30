@@ -12,7 +12,7 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CheckBox, ComboBox, FluentI
 
 from . import icons
 from .config import IS_MAC, MAX_HEIGHT_MM, MIN_HEIGHT_MM, Settings
-from .desk import PAIRING_HINT
+from .desk import CONNECTED, CONNECTING, NOT_VISIBLE, PAIRING_HINT, PROBLEM
 from .scheduler import ALIGN_STEP_MIN, align_fits
 
 INTERVALS = [("Every 30 min", 30), ("Every 60 min", 60), ("Custom", None)]
@@ -105,6 +105,8 @@ class SettingsWindow(QWidget):
     saved = Signal(object)  # Settings
     request_scan = Signal()
     request_height = Signal()
+    request_connect = Signal()
+    request_disconnect = Signal()
     request_move = Signal(str, int)  # target state, height mm
 
     def __init__(self, settings: Settings):
@@ -115,6 +117,7 @@ class SettingsWindow(QWidget):
         self._settings = settings
         self._found: list[tuple[str, str]] = []
         self._current_height: float | None = None
+        self._link_action = "connect"
 
         scroll = SmoothScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -141,6 +144,10 @@ class SettingsWindow(QWidget):
         self.desk_combo.setMinimumWidth(170)
         self.scan_btn = PushButton("Find desk")
         desk.row("Connected desk", "Your desk's Bluetooth controller", self.desk_combo, self.scan_btn)
+        self.link_dot = BodyLabel()
+        self.link_btn = PushButton("Connect")
+        self.link_btn.setMinimumWidth(110)
+        self.link_row = desk.row("This computer", "Not connected", self.link_dot, self.link_btn)
         self.height_label = BodyLabel("–")
         self.refresh_btn = PushButton("Read")
         desk.row("Current height", "Move the desk with its panel, then pick Use current below",
@@ -239,6 +246,7 @@ class SettingsWindow(QWidget):
         self.work_switch.checkedChanged.connect(self._sync_visibility)
         self.scan_btn.clicked.connect(self._scan)
         self.refresh_btn.clicked.connect(self.request_height.emit)
+        self.link_btn.clicked.connect(self._toggle_link)
         self.sit_use.clicked.connect(lambda: self._use_current(self.sit_spin))
         self.stand_use.clicked.connect(lambda: self._use_current(self.stand_spin))
         self.test_sit_btn.clicked.connect(lambda: self.request_move.emit("sit", self.sit_spin.value()))
@@ -331,9 +339,31 @@ class SettingsWindow(QWidget):
 
     def on_connection(self, ok: bool, message: str):
         if not ok:
-            self.height_label.setText("Not reachable")
-            if self.isVisible():
-                InfoBar.warning("Desk not reachable", message, parent=self, duration=12_000)
+            self.height_label.setText("–")
+
+    def set_link(self, state: str, title: str, detail: str, wanted: bool):
+        """wanted: this computer should control the desk (so the button offers Disconnect)."""
+        color = {CONNECTED: "#1D9E75", CONNECTING: "#EF9F27", NOT_VISIBLE: "#EF9F27",
+                 PROBLEM: "#E24B4A"}.get(state, "#888780")
+        self.link_dot.setPixmap(icons.status_dot(color))
+        self.link_row.desc.setText(f"{title}. {detail}" if detail else title)
+        self._link_action = "disconnect" if state == CONNECTED else "connect"
+        self.link_btn.setText("Connecting…" if state == CONNECTING else
+                              "Disconnect" if state == CONNECTED else "Connect")
+        self.link_btn.setEnabled(state != CONNECTING)
+        for b in (self.refresh_btn, self.sit_use, self.stand_use, self.test_sit_btn, self.test_stand_btn):
+            b.setEnabled(wanted)
+        if state != CONNECTED:
+            self.height_label.setText("–")
+            self._current_height = None
+
+    def _toggle_link(self):
+        (self.request_disconnect if self._link_action == "disconnect" else self.request_connect).emit()
+
+    def on_scan_failed(self, message: str):
+        self.scan_btn.setEnabled(True)
+        self.scan_btn.setText("Find desk")
+        InfoBar.error("Can't search", message, parent=self, duration=10_000)
 
     def on_scan(self, found: list):
         self.scan_btn.setEnabled(True)

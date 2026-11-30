@@ -281,6 +281,16 @@ class SwitchPopup(QWidget):
             self._bar = fraction
             self.update()
 
+    @property
+    def moving(self) -> bool:
+        return self._mode == "moving"
+
+    def cancel(self):
+        """Close without emitting anything; also stops a running countdown."""
+        self._timer.stop()
+        self._life.stop()
+        self.hide()
+
     def clear_tip(self):
         self._set_tip(None)
 
