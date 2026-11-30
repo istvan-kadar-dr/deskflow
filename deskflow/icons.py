@@ -69,6 +69,9 @@ def tray_icon(state: str, badge: str | None = None) -> QIcon:
     if badge == "paused":
         color = "#888780" if light else "#B4B2A9"
         extra = _BADGE_PAUSE.format(bg="#BA7517" if light else "#EF9F27", fg="#fff" if light else "#412402")
+    elif badge == "away":  # desk not nearby: a normal state, so just greyed out
+        color = "#888780" if light else "#B4B2A9"
+        extra = ""
     elif badge == "error":
         color = "#B4B2A9" if light else "#5F5E5A"
         extra = _BADGE_ERROR

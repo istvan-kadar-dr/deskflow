@@ -37,6 +37,7 @@ class Settings:
 
     # Behaviour
     skip_when_away: bool = True
+    away_reminders: bool = True  # movement breaks while the desk isn't nearby
     away_idle_minutes: int = 5
     working_hours_enabled: bool = False
     working_start: str = "09:00"

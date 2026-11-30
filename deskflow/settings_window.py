@@ -18,6 +18,7 @@ INTERVALS = [("Every 30 min", 30), ("Every 60 min", 60), ("Custom", None)]
 ALIGNS = [("Off", "none"), ("Full and half hours", "half_hour"), ("Full hours", "hour")]
 MODES = [("Move automatically", "auto"), ("Remind me only", "reminder")]
 ALIGN_HINT = "Switch only on full or half hours"
+OFFICE = [("Remind me to move", True), ("Stay quiet", False)]
 
 
 class _Card(SimpleCardWidget):
@@ -188,6 +189,11 @@ class SettingsWindow(QWidget):
         beh.row("Skip when I'm away", "Don't move the desk while your PC is locked or idle", self.away_switch)
         self.away_min = _spin(1, 60, " min")
         self.away_row = beh.row("Away after", "Time without keyboard or mouse input", self.away_min)
+        self.office_combo = ComboBox()
+        self.office_combo.addItems([t for t, _ in OFFICE])
+        self.office_combo.setMinimumWidth(190)
+        beh.row("When the desk isn't nearby", "For example when your laptop is at the office",
+                self.office_combo)
         self.work_switch = SwitchButton()
         beh.row("Working hours only", "Switch only within set hours", self.work_switch)
         self.work_start = TimePicker()
@@ -275,6 +281,7 @@ class SettingsWindow(QWidget):
         self.tips_switch.setChecked(s.show_tips)
         self.away_switch.setChecked(s.skip_when_away)
         self.away_min.setValue(s.away_idle_minutes)
+        self.office_combo.setCurrentIndex(0 if s.away_reminders else 1)
         self.work_switch.setChecked(s.working_hours_enabled)
         self.work_start.setTime(QTime.fromString(s.working_start, "HH:mm"))
         self.work_end.setTime(QTime.fromString(s.working_end, "HH:mm"))
@@ -298,6 +305,7 @@ class SettingsWindow(QWidget):
             show_tips=self.tips_switch.isChecked(),
             skip_when_away=self.away_switch.isChecked(),
             away_idle_minutes=self.away_min.value(),
+            away_reminders=OFFICE[self.office_combo.currentIndex()][1],
             working_hours_enabled=self.work_switch.isChecked(),
             working_start=self.work_start.time.toString("HH:mm"),
             working_end=self.work_end.time.toString("HH:mm"),

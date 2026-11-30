@@ -43,6 +43,7 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
   - Pause for an hour or until tomorrow from the tray menu.
   - An optional working-hours window.
 - **Follows you:** move the desk by hand with its panel, and Deskflow notices and restarts the timer from there.
+- **Away from your desk:** take your laptop to the office and Deskflow notices the desk isn't nearby. You get one notification, the tray icon turns grey, and it quietly looks for the desk every few minutes. It reconnects by itself when you're back. Meanwhile it can still remind you to get up for a minute, with a healthy tip, on the same rhythm (or stay quiet, your choice).
 - **Easy setup:** it finds the desk by itself. Set a height with the desk panel, then click *Use current*. Use the *Sit* and *Stand* test buttons to try both heights before saving.
 
 <p align="center">

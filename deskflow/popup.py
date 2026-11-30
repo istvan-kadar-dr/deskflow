@@ -224,6 +224,22 @@ class SwitchPopup(QWidget):
                                   else "Your desk is ready to switch.")
         self._show()
 
+    def ask_move(self, tip: Tip | None = None):
+        """Movement break while the desk isn't nearby: no countdown, nothing moves."""
+        self._life.stop()
+        self._timer.stop()
+        self._mode, self._bar = "ask", None
+        self._target = STAND
+        self._set_tip(tip, animate=True)
+        self.ring.state = STAND
+        self.ring.remaining = None
+        self.title.setText("Time to get up for a minute")
+        self.subtitle.setText("No standing desk here, but your body still wants to move.")
+        self._set_buttons_visible(True)
+        self.go_btn.setText("Done")
+        self.cancel_btn.setText("Skip")
+        self._show()
+
     def show_moving(self, target: str, tip: Tip | None = None):
         """Desk is moving. Keeps the current tip unless a new one is given."""
         self._timer.stop()

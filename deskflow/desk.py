@@ -44,11 +44,16 @@ class DeskError(Exception):
     """A failure that should be shown to the user."""
 
 
+class DeskNotNearby(DeskError):
+    """The desk isn't advertising: out of range (e.g. at the office) or busy with another device."""
+
+
 @dataclass
 class MoveResult:
     ok: bool
     height_mm: float | None
     message: str = ""
+    not_nearby: bool = False
 
 
 def raw_to_mm(raw: int) -> float:
@@ -66,6 +71,8 @@ class DeskController(QObject):
     move_finished = Signal(object)  # MoveResult
     move_progress = Signal(float)  # 0..1 of the way from start to target
     connection_changed = Signal(bool, str)  # reachable, message
+    not_nearby = Signal()  # the desk wasn't seen at all
+    probe_finished = Signal(bool)  # light presence check: desk seen?
     scan_finished = Signal(list)  # [(name, address)]
 
     def __init__(self, address: str = "", parent=None):
@@ -91,6 +98,10 @@ class DeskController(QObject):
     def scan(self) -> None:
         self._submit(self._scan_job())
 
+    def probe(self) -> None:
+        """Listen briefly for the desk's advertisement, without connecting."""
+        self._submit(self._probe_job())
+
     def shutdown(self) -> None:
         self._loop.call_soon_threadsafe(self._loop.stop)
 
@@ -101,12 +112,16 @@ class DeskController(QObject):
     async def _connect(self) -> BleakClient:
         if not self.address:
             raise DeskError("No desk selected. Open Settings and scan for your desk.")
+        device = None
+        for _ in range(2):  # two short listens, so a missed advertisement isn't mistaken for "away"
+            device = await BleakScanner.find_device_by_address(self.address, timeout=6.0)
+            if device is not None:
+                break
+        if device is None:
+            raise DeskNotNearby("Desk not nearby.")
         last_err: Exception | None = None
         for attempt in range(1, CONNECT_ATTEMPTS + 1):
             try:
-                device = await BleakScanner.find_device_by_address(self.address, timeout=8.0)
-                if device is None:
-                    raise DeskError("Desk not found nearby.")
                 client = BleakClient(device, timeout=15.0)
                 await client.connect()
                 return client
@@ -136,6 +151,8 @@ class DeskController(QObject):
                 mm = raw_to_mm(pos)
                 self.connection_changed.emit(True, "")
                 self.height_read.emit(mm)
+            except DeskNotNearby:
+                self.not_nearby.emit()
             except Exception as e:  # noqa: BLE001
                 log.warning("Read height failed: %s", e)
                 self.connection_changed.emit(False, str(e))
@@ -145,6 +162,9 @@ class DeskController(QObject):
             self._busy = True
             try:
                 result = await self._move(target_mm)
+            except DeskNotNearby as e:
+                result = MoveResult(False, None, str(e), not_nearby=True)
+                self.not_nearby.emit()
             except Exception as e:  # noqa: BLE001
                 log.exception("Move failed")
                 result = MoveResult(False, None, str(e))
@@ -213,6 +233,16 @@ class DeskController(QObject):
             if last_pos is not None:
                 self.height_read.emit(raw_to_mm(last_pos))
             await client.disconnect()
+
+    async def _probe_job(self) -> None:
+        async with self._lock:
+            found = False
+            try:
+                if self.address:
+                    found = await BleakScanner.find_device_by_address(self.address, timeout=6.0) is not None
+            except Exception as e:  # noqa: BLE001  (e.g. Bluetooth switched off)
+                log.debug("Probe failed: %s", e)
+            self.probe_finished.emit(found)
 
     async def _scan_job(self) -> None:
         async with self._lock:
