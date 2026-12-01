@@ -12,11 +12,12 @@ from qfluentwidgets import Action, FluentIcon, SystemTrayMenu, Theme, setFontFam
 
 from . import autostart, icons
 from .config import APP_DIR, IS_MAC, LOG_PATH, Settings, load_runtime_state, save_runtime_state
+from .power_events import PowerEvents
 from .desk import CONNECTED, CONNECTING, NOT_VISIBLE, PROBLEM, DeskController
 from .popup import SwitchPopup
 from .safe_move import MoveResult
-from .scheduler import (SIT, STAND, duration_for, next_switch, other, state_for_height, user_is_away,
-                        within_working_hours)
+from .scheduler import (SIT, STAND, duration_for, idle_seconds, is_session_locked, next_switch, other,
+                        state_for_height, user_is_away, within_working_hours)
 from .settings_window import SettingsWindow
 from .tips import TipPicker
 
@@ -47,6 +48,9 @@ class DeskflowApp(QObject):
         self._link_detail = ""
         self._user_connect = False  # the user asked to connect and wants to hear if it fails
         self._let_go = False  # disconnected because the user left
+        # When the computer locked, slept or turned its screen off. Until the user touches it again,
+        # it stays off the desk, also through a wake-up without anyone there.
+        self._away_event_at: datetime | None = None
         self.snooze_until: datetime | None = None
         self.paused_until: datetime | None = None
         self.blocked_reason: str | None = None  # set after a failed move; needs the user to resume
@@ -109,6 +113,9 @@ class DeskflowApp(QObject):
         self.timer = QTimer(self)
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self._tick)
+
+        self.power = PowerEvents(self)
+        self.power.going_away.connect(self._on_going_away)
 
     # ----- startup -----
     def start(self):
@@ -346,9 +353,44 @@ class DeskflowApp(QObject):
             self.desk.read_height()
         self._refresh_ui()
 
+    def _on_going_away(self, reason: str):
+        """The computer locks, sleeps or turns its screen off: let go of the desk now, not at the next tick.
+
+        Otherwise a closed laptop lid keeps the desk connected through sleep, and the desk stays
+        invisible to every other device until it's unplugged.
+        """
+        if self.released or not self.s.desk_address:
+            return
+        log.info("Computer %s: letting go of the desk right away", reason)
+        if self.prompt_open and self.prompt_kind == "desk" and not self.popup.moving:
+            self.popup.hide()  # don't let a countdown move the desk while nobody is there
+            self._on_snooze()
+        self._let_go = True
+        self._away_event_at = datetime.now()
+        self.desk.release_now()
+        self._refresh_ui()
+
+    def _used_since_away_event(self) -> bool:
+        """True once there was keyboard or mouse input after the lock / sleep / screen-off."""
+        if self._away_event_at is None:
+            return True
+        try:
+            if is_session_locked():
+                return False
+            since = (datetime.now() - self._away_event_at).total_seconds()
+            if idle_seconds() >= since - 1:  # no input since then, e.g. a wake-up without anyone there
+                return False
+        except Exception:  # noqa: BLE001
+            log.exception("Presence check failed")
+        log.info("Back at this computer")
+        self._away_event_at = None
+        return True
+
     def _hold_while_present(self) -> bool:
         """Keep the desk connected while the user is here; let go when they leave. True if it just acted."""
         if self.desk.busy or self.prompt_open or self.pending_check or not self.s.desk_address:
+            return False
+        if not self._used_since_away_event():
             return False
         if user_is_away(self.s):
             if not self._let_go:

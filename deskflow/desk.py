@@ -107,6 +107,15 @@ class DeskController(QObject):
         self.hold = False
         self._submit(self._release_job())
 
+    def release_now(self, timeout: float = 3.0) -> None:
+        """Disconnect and wait for it, e.g. before the computer sleeps. A running move still finishes first."""
+        self.hold = False
+        future = asyncio.run_coroutine_threadsafe(self._release_job(), self._loop)
+        try:
+            future.result(timeout=timeout)
+        except Exception:  # noqa: BLE001  (a move is running: it lets go right after, with its STOP)
+            log.warning("Could not let go of the desk within %.0f s", timeout)
+
     def set_desk(self, address: str, driver_id: str) -> None:
         if (address, driver_id) != (self.address, self.driver_id):
             self.address, self.driver_id = address, driver_id

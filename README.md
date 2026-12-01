@@ -218,6 +218,8 @@ Deskflow keeps the desk connected while you're at the computer. Meanwhile other 
 
 - **To hand the desk over,** choose **Disconnect** on the first computer and **Connect** on the second. A disconnected computer leaves the desk alone, also after a restart, until you choose *Connect* there.
 - **It also happens by itself:** with *Skip when I'm away* on, Deskflow lets go of the desk when the computer is locked or idle. A computer you haven't disconnected connects when you're back at it and the desk is free.
+- **Closing the lid is safe:** the moment the computer locks, goes to sleep or turns its screen off, Deskflow lets go of the desk, so a sleeping laptop can't keep it. It connects again only after you've used that computer again, not on a wake-up without anyone there.
+- **If no computer can see the desk:** something still holds it, or its controller is stuck. Unplug the desk from the wall for 30 seconds; it shows up again right after.
 - **A connected computer can't be pushed off from another one.** Bluetooth has no such command, and the desk doesn't say who is connected to it. Disconnect or lock the first computer.
 - The phone app can't connect either while Deskflow holds the desk. Choose *Disconnect* first.
 
