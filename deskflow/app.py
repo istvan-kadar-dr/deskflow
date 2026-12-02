@@ -657,7 +657,9 @@ class DeskflowApp(QObject):
         if self.prompt_kind == "move":  # movement break done
             self.prompt_kind, self.prompt_open = "desk", False
             self.office_last, self.office_snooze = self._rhythm_anchor(SIT), None
-            self.popup.show_message("Nice one", f"Back to work. Next break at {self._office_due():%H:%M}", 4000)
+            # Same box, task kept: only the text changes, like after a desk move.
+            self.popup.show_message("Nice one", f"Back to work. Next break at {self._office_due():%H:%M}",
+                                    6000, keep_tip=True)
             self._refresh_ui()
             return
         if self.released:
