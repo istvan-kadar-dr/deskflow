@@ -86,8 +86,11 @@ def load_runtime_state() -> dict:
         return {}
 
 
-def save_runtime_state(state: str, last_change_iso: str, released: bool) -> None:
+def save_runtime_state(state: str, last_change_iso: str, released: bool, office_last_iso: str | None = None) -> None:
+    data = {"state": state, "last_change": last_change_iso, "released": released}
+    if office_last_iso:
+        data["office_last"] = office_last_iso  # last movement break away from the desk
     try:
-        _write_json(STATE_PATH, {"state": state, "last_change": last_change_iso, "released": released})
+        _write_json(STATE_PATH, data)
     except Exception:  # noqa: BLE001
         log.exception("Could not save runtime state")

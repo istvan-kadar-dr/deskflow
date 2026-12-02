@@ -26,6 +26,7 @@ TICK_MS = 15_000
 PROBE_MS = 3 * 60_000  # how often to look for the desk while it's not nearby
 RETRY_AFTER_FAIL = timedelta(minutes=2)
 SNOOZE = timedelta(minutes=5)
+PROMPT_EXPIRY = timedelta(minutes=10)  # unanswered reminders close themselves after this
 
 
 class DeskflowApp(QObject):
@@ -69,7 +70,11 @@ class DeskflowApp(QObject):
         self.desk_nearby = True
         self._returning = False
         self.prompt_kind = "desk"  # "desk" = desk switch, "move" = movement break without a desk
-        self.office_last = datetime.now()
+        try:  # restored so a restart doesn't push the next movement break back
+            self._office_last = datetime.fromisoformat(saved["office_last"])
+        except (KeyError, ValueError, TypeError):
+            self._office_last = datetime.now()
+        self._prompt_opened_at: datetime | None = None  # unanswered reminders close themselves
         self.office_snooze: datetime | None = None
         self.probe_timer = QTimer(self)
         self.probe_timer.setInterval(PROBE_MS)
@@ -257,7 +262,20 @@ class DeskflowApp(QObject):
 
     def _set_released(self, value: bool):
         self.released = value
-        save_runtime_state(self.state, self._last_change.isoformat(timespec="seconds"), value)
+        self._save_state()
+
+    def _save_state(self):
+        save_runtime_state(self.state, self._last_change.isoformat(timespec="seconds"), self.released,
+                           self._office_last.isoformat(timespec="seconds"))
+
+    @property
+    def office_last(self) -> datetime:
+        return self._office_last
+
+    @office_last.setter
+    def office_last(self, value: datetime):
+        self._office_last = value
+        self._save_state()
 
     def _connect_here(self):
         if not self.s.desk_address:
@@ -300,7 +318,7 @@ class DeskflowApp(QObject):
     @last_change.setter
     def last_change(self, value: datetime):
         self._last_change = value
-        save_runtime_state(self.state, value.isoformat(timespec="seconds"), self.released)
+        self._save_state()
         log.info("Now %s since %s; next switch due %s", self.state, f"{value:%H:%M:%S}",
                  f"{self._due():%H:%M}")
 
@@ -310,10 +328,22 @@ class DeskflowApp(QObject):
         except Exception:  # noqa: BLE001 - never let the timer die silently
             log.exception("Scheduler tick failed")
 
+    def _expire_unanswered_prompt(self, now: datetime):
+        """A reminder nobody answers must not block the schedule: close it after a while, as skipped."""
+        if (not self.prompt_open or self.popup.moving or self._prompt_opened_at is None
+                or now - self._prompt_opened_at < PROMPT_EXPIRY):
+            return
+        if self.prompt_kind == "desk" and self.s.mode == "auto":
+            return  # a countdown always ends by itself
+        log.info("Reminder unanswered for %d min; closing it as skipped", PROMPT_EXPIRY.total_seconds() // 60)
+        self.popup.hide()
+        self._on_dismiss()
+
     def _tick_inner(self):
+        now = datetime.now()
+        self._expire_unanswered_prompt(now)
         if self.released:
             return
-        now = datetime.now()
         if self._hold_while_present():
             return
         if (self.desk.busy or self.prompt_open or self.pending_check or self.blocked_reason
@@ -328,7 +358,9 @@ class DeskflowApp(QObject):
             if now - self.last_change > timedelta(minutes=10):  # keep the timer fresh, without log spam
                 self.snooze_until = None
                 self.last_change = now
-            self.office_last, self.office_snooze = now, None
+            if now - self.office_last > timedelta(minutes=10):  # same, for movement breaks
+                self.office_last = now
+            self.office_snooze = None
             self._refresh_ui()
             return
         presence = self._presence(now)
@@ -359,12 +391,17 @@ class DeskflowApp(QObject):
         Otherwise a closed laptop lid keeps the desk connected through sleep, and the desk stays
         invisible to every other device until it's unplugged.
         """
+        if self.prompt_open and not self.popup.moving:
+            self.popup.hide()
+            if self.prompt_kind == "move":
+                log.info("Computer %s: closing the movement break (you're away anyway)", reason)
+                self._on_dismiss()
+            else:
+                log.info("Computer %s: snoozing the switch", reason)
+                self._on_snooze()  # don't let a countdown move the desk while nobody is there
         if self.released or not self.s.desk_address:
             return
         log.info("Computer %s: letting go of the desk right away", reason)
-        if self.prompt_open and self.prompt_kind == "desk" and not self.popup.moving:
-            self.popup.hide()  # don't let a countdown move the desk while nobody is there
-            self._on_snooze()
         self._let_go = True
         self._away_event_at = datetime.now()
         self.desk.release_now()
@@ -437,6 +474,7 @@ class DeskflowApp(QObject):
             log.info("Movement break due (desk not nearby)")
             self.prompt_kind = "move"
             self.prompt_open = True
+            self._prompt_opened_at = now
             # Always a concrete stand-up task: without a desk to move, the task is the reminder.
             sat = int((now - self.office_last).total_seconds() // 60)
             self.popup.ask_move(self.tips.pick_away(), sat)
@@ -450,7 +488,13 @@ class DeskflowApp(QObject):
         if not self.desk_nearby or self.released:
             return
         self.desk_nearby = False
-        self.office_last, self.office_snooze = datetime.now(), None
+        now = datetime.now()
+        # Keep a recent timer (e.g. after a restart at the office); otherwise start counting now.
+        recent = (self.office_last.date() == now.date()
+                  and now - self.office_last <= duration_for(SIT, self.s) + timedelta(hours=2))
+        if not recent:
+            self.office_last = now
+        self.office_snooze = None
         self.probe_timer.start()
         log.info("Desk not nearby; away-from-desk mode, checking every %d min", PROBE_MS // 60_000)
         if not quiet:
@@ -568,6 +612,7 @@ class DeskflowApp(QObject):
     def _prompt(self, target: str):
         self.target = target
         self.prompt_open = True
+        self._prompt_opened_at = datetime.now()
         minutes = int((datetime.now() - self.last_change).total_seconds() // 60)
         self.popup.ask(target, self.s.mode == "auto", self.s.countdown_seconds, minutes,
                        tip=self._pick_tip(target))
