@@ -714,7 +714,8 @@ class DeskflowApp(QObject):
             if self.reachable:
                 self.blocked_reason = result.message
                 self.popup.show_message("Desk stopped", result.message, 20_000, keep_tip=bool(tip),
-                                        footer="Switching is paused. Use Resume in the menu.")
+                                        footer="Switching is paused. Use Resume in the menu.",
+                                        footer_icon=FluentIcon.PAUSE)
             else:
                 self.popup.hide()
         self._refresh_ui()

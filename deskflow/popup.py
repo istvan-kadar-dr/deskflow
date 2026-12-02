@@ -4,8 +4,8 @@ from __future__ import annotations
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QElapsedTimer, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
-from qfluentwidgets import (BodyLabel, CaptionLabel, FluentIcon, PrimaryPushButton, PushButton, StrongBodyLabel,
-                            TransparentToolButton, isDarkTheme)
+from qfluentwidgets import (BodyLabel, CaptionLabel, FluentIcon, IconWidget, PrimaryPushButton, PushButton,
+                            StrongBodyLabel, TransparentToolButton, isDarkTheme)
 
 from . import icons
 from .config import IS_MAC
@@ -183,12 +183,19 @@ class SwitchPopup(QWidget):
         buttons.addWidget(self.go_btn, 1)
         buttons.addWidget(self.snooze_btn)
         buttons.addWidget(self.cancel_btn)
-        self.footer_note = CaptionLabel(self)
-        self.footer_note.setTextColor(QColor("#5F5E5A"), QColor("#B4B2A9"))
-        self.footer_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        # Status line: a small clock icon and normal-size text, so it reads as information, not a footnote.
+        self.note_row = QWidget(self)
+        note = QHBoxLayout(self.note_row)
+        note.setContentsMargins(4, 0, 0, 0)
+        note.setSpacing(8)
+        self.note_icon = IconWidget(FluentIcon.HISTORY, self.note_row)
+        self.note_icon.setFixedSize(16, 16)
+        self.footer_note = BodyLabel(self.note_row)
+        note.addWidget(self.note_icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        note.addWidget(self.footer_note, 1, Qt.AlignmentFlag.AlignVCenter)
         self.footer = QStackedWidget(self)
         self.footer.addWidget(self.button_row)
-        self.footer.addWidget(self.footer_note)
+        self.footer.addWidget(self.note_row)
         self.footer.setFixedHeight(self.go_btn.sizeHint().height())
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 12, 18)
@@ -282,11 +289,11 @@ class SwitchPopup(QWidget):
         self.ring.state = target
         self.title.setText("Moving to standing position…" if target == STAND else "Moving to sitting position…")
         self.subtitle.setText("Takes a few seconds.")
-        self._set_footer_note("Press the desk panel to stop it.")
+        self._set_footer_note("Press the desk panel to stop it.", FluentIcon.INFO)
         self._show()
 
     def show_message(self, title: str, text: str, close_after_ms: int = 6000, keep_tip: bool = False,
-                     footer: str | None = None):
+                     footer: str | None = None, footer_icon=FluentIcon.HISTORY):
         """footer: a status line in place of the buttons, so a follow-up keeps the box's size."""
         self._timer.stop()
         self._life.stop()
@@ -297,7 +304,7 @@ class SwitchPopup(QWidget):
         self.ring.remaining = None
         self.title.setText(title)
         self.subtitle.setText(text)
-        self._set_footer_note(footer)
+        self._set_footer_note(footer, footer_icon)
         self._bar = 1.0 if close_after_ms else None
         self._show()
         if close_after_ms:
@@ -409,13 +416,14 @@ class SwitchPopup(QWidget):
         else:
             self._set_footer_note(None)
 
-    def _set_footer_note(self, note: str | None):
+    def _set_footer_note(self, note: str | None, icon=FluentIcon.HISTORY):
         """A status line in place of the buttons (same height), or no footer at all for a standalone message."""
         if note is None:
             self.footer.hide()
             return
+        self.note_icon.setIcon(icon)
         self.footer_note.setText(note)
-        self.footer.setCurrentWidget(self.footer_note)
+        self.footer.setCurrentWidget(self.note_row)
         self.footer.show()
 
     def _show(self):
