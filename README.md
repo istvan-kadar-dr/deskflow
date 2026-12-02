@@ -63,7 +63,7 @@ That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a sma
   - Pause for an hour or until tomorrow from the menu.
   - An optional working-hours window.
 - **Follows you:** move the desk by hand with its panel, and Deskflow notices and restarts the timer from there.
-- **Away from your desk:** take your laptop to the office and Deskflow notices the desk isn't nearby. You get one notification, the icon turns grey, and it quietly looks for the desk every few minutes. It reconnects by itself when you're back. Meanwhile it can still remind you to get up for a minute, with a healthy tip, on the same rhythm (or stay quiet, your choice).
+- **Away from your desk:** take your laptop to the office and Deskflow notices the desk isn't nearby. You get one notification, the icon turns grey, and it quietly looks for the desk every few minutes. It reconnects by itself when you're back. Meanwhile you're sitting at a normal desk, so on the same rhythm it gives you a short stand-up task: 10 squats, a walk to the window, a glass of water drunk standing (or it stays quiet, your choice).
 - **One computer in control:** Settings and the menu show whether this computer is connected to the desk, with a *Connect* / *Disconnect* button. The desk accepts one connection at a time, so whichever computer holds it is the only one that can move the desk.
 - **Easy setup:** it finds the desk by itself. Set a height with the desk panel, then click *Use current*. Use the *Sit* and *Stand* test buttons to try both heights before saving.
 

@@ -241,8 +241,8 @@ class SwitchPopup(QWidget):
                                   else "Your desk is ready to switch.")
         self._show()
 
-    def ask_move(self, tip: Tip | None = None):
-        """Movement break while the desk isn't nearby: no countdown, nothing moves."""
+    def ask_move(self, tip: Tip | None = None, sat_minutes: int | None = None):
+        """Movement break while the desk isn't nearby: no countdown, nothing moves. You've been sitting."""
         self._life.stop()
         self._timer.stop()
         self._mode, self._bar = "ask", None
@@ -250,8 +250,9 @@ class SwitchPopup(QWidget):
         self._set_tip(tip, animate=True)
         self.ring.state = STAND
         self.ring.remaining = None
-        self.title.setText("Time to get up for a minute")
-        self.subtitle.setText("No standing desk here, but your body still wants to move.")
+        self.title.setText("Time to stand up")
+        sitting = f"You've been sitting for {sat_minutes} min." if sat_minutes else "You've been sitting a while."
+        self.subtitle.setText(sitting if tip else f"{sitting} Get up and move for a minute.")  # tasks say "Stand up…"
         self._set_buttons_visible(True)
         self.go_btn.setText("Done")
         self.cancel_btn.setText("Skip")

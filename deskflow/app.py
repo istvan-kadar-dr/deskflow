@@ -437,8 +437,9 @@ class DeskflowApp(QObject):
             log.info("Movement break due (desk not nearby)")
             self.prompt_kind = "move"
             self.prompt_open = True
-            tip = self.tips.pick(STAND) if self.s.show_tips else None
-            self.popup.ask_move(tip)
+            # Always a concrete stand-up task: without a desk to move, the task is the reminder.
+            sat = int((now - self.office_last).total_seconds() // 60)
+            self.popup.ask_move(self.tips.pick_away(), sat)
         self._refresh_ui()
 
     def _on_not_nearby(self):
@@ -575,7 +576,7 @@ class DeskflowApp(QObject):
         if self.prompt_kind == "move":  # movement break done
             self.prompt_kind, self.prompt_open = "desk", False
             self.office_last, self.office_snooze = datetime.now(), None
-            self.popup.show_message("Nice one", f"Next move break at {self._office_due():%H:%M}", 4000)
+            self.popup.show_message("Nice one", f"Back to work. Next break at {self._office_due():%H:%M}", 4000)
             self._refresh_ui()
             return
         if self.released:

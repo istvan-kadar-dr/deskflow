@@ -13,6 +13,7 @@ from pathlib import Path
 from .scheduler import SIT, STAND
 
 UP, DOWN, ANY = "up", "down", "any"
+AWAY = "away"  # movement breaks without the standing desk: you're sitting, so they all start by getting up
 
 
 def _assets_dir() -> Path:
@@ -101,6 +102,26 @@ TIPS: list[Tip] = [
     Tip("breathe", ANY, "target", "What's the one thing you want done before the next switch?"),
     Tip("breathe", ANY, "smile", "Smile. It's weird, but it works."),
     Tip("breathe", DOWN, "exhale", "Long exhale, like you just finished a big task. You probably did."),
+
+    # Away from the standing desk (e.g. at the office): you've been sitting, so every task starts by getting up.
+    Tip("move", AWAY, "lifter", "Stand up and do 10 squats. Your chair will still be there."),
+    Tip("move", AWAY, "ballet", "Stand up and do 15 calf raises: up on your toes, slowly down."),
+    Tip("move", AWAY, "flamingo", "Stand up and balance on one leg for 15 seconds, then switch. Flamingo mode."),
+    Tip("move", AWAY, "drum", "Stand up and march in place for 30 seconds. Quietly, it's an office."),
+    Tip("move", AWAY, "dance", "Stand up and shake out your arms and legs. 10 seconds of nonsense, then back to work."),
+    Tip("move", AWAY, "wave", "Get up and walk over to a colleague instead of sending that message."),
+    Tip("move", AWAY, "ladder", "Get up and take one flight of stairs, up and back down."),
+    Tip("move", AWAY, "muscle", "Stand up tall and squeeze your glutes for 10 seconds. Nobody will know."),
+    Tip("stretch", AWAY, "raise", "Stand up, reach for the ceiling, then let your arms hang loose."),
+    Tip("stretch", AWAY, "cartwheel", "Stand up, hands on your lower back, and gently lean back. Undo the hunch."),
+    Tip("stretch", AWAY, "lotus", "Stand up and gently twist left and right, five times each way."),
+    Tip("stretch", AWAY, "sparkles", "Stand up and roll your shoulders back 10 times. Sitting pulled them forward."),
+    Tip("eyes", AWAY, "weather", "Get up, walk to the window and look outside for 20 seconds. Legs and eyes both win."),
+    Tip("eyes", AWAY, "telescope", "Stand up and look at the farthest thing you can see for 20 seconds."),
+    Tip("water", AWAY, "tap", "Get up and refill your water. Bonus points for taking the long way."),
+    Tip("water", AWAY, "milk", "Stand up and drink a full glass of water. Standing, yes."),
+    Tip("water", AWAY, "coffee", "Going for a coffee? Walk to the farthest machine and drink it standing."),
+    Tip("breathe", AWAY, "wind", "Stand up, take three slow, deep breaths, and stretch before you sit back down."),
 ]
 
 
@@ -112,7 +133,14 @@ class TipPicker:
 
     def pick(self, target: str) -> Tip:
         want = UP if target == STAND else DOWN
-        pool = [t for t in TIPS if t.direction in (want, ANY) and t.icon_path.exists()]
+        return self._pick([t for t in TIPS if t.direction in (want, ANY)])
+
+    def pick_away(self) -> Tip:
+        """A stand-up task for a movement break without the standing desk."""
+        return self._pick([t for t in TIPS if t.direction == AWAY])
+
+    def _pick(self, candidates: list[Tip]) -> Tip:
+        pool = [t for t in candidates if t.icon_path.exists()]
         fresh = [t for t in pool if t not in self._recent] or pool
         tip = random.choice(fresh)
         self._recent.append(tip)
