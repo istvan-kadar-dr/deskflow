@@ -329,12 +329,27 @@ class DeskflowApp(QObject):
             log.exception("Scheduler tick failed")
 
     def _expire_unanswered_prompt(self, now: datetime):
-        """A reminder nobody answers must not block the schedule: close it after a while, as skipped."""
-        if (not self.prompt_open or self.popup.moving or self._prompt_opened_at is None
-                or now - self._prompt_opened_at < PROMPT_EXPIRY):
+        """A reminder nobody answers must not block the schedule: close it after a while, as skipped.
+
+        Only time at the computer counts: a reminder waits through a walk or lunch, so Done can be
+        clicked on return, and closes itself only if it's ignored for a while after that.
+        """
+        if not self.prompt_open or self.popup.moving:
             return
         if self.prompt_kind == "desk" and self.s.mode == "auto":
             return  # a countdown always ends by itself
+        try:
+            away = user_is_away(self.s)
+        except Exception:  # noqa: BLE001
+            away = False
+        if away:
+            self._prompt_opened_at = None
+            return
+        if self._prompt_opened_at is None:  # just back: the clock starts now
+            self._prompt_opened_at = now
+            return
+        if now - self._prompt_opened_at < PROMPT_EXPIRY:
+            return
         log.info("Reminder unanswered for %d min; closing it as skipped", PROMPT_EXPIRY.total_seconds() // 60)
         self.popup.hide()
         self._on_dismiss()
@@ -392,13 +407,14 @@ class DeskflowApp(QObject):
         invisible to every other device until it's unplugged.
         """
         if self.prompt_open and not self.popup.moving:
-            self.popup.hide()
-            if self.prompt_kind == "move":
-                log.info("Computer %s: closing the movement break (you're away anyway)", reason)
-                self._on_dismiss()
-            else:
+            if self.prompt_kind == "desk" and self.s.mode == "auto":
                 log.info("Computer %s: snoozing the switch", reason)
+                self.popup.hide()
                 self._on_snooze()  # don't let a countdown move the desk while nobody is there
+            else:
+                # Walking away is often the break itself: keep the reminder so Done can be clicked on return.
+                log.info("Computer %s: keeping the reminder open for when you're back", reason)
+                self._prompt_opened_at = None  # the auto-close clock restarts when you're back
         if self.released or not self.s.desk_address:
             return
         log.info("Computer %s: letting go of the desk right away", reason)
