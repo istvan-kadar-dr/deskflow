@@ -16,8 +16,8 @@ from .power_events import PowerEvents
 from .desk import CONNECTED, CONNECTING, NOT_VISIBLE, PROBLEM, DeskController
 from .popup import SwitchPopup
 from .safe_move import MoveResult
-from .scheduler import (SIT, STAND, duration_for, idle_seconds, is_session_locked, next_switch, other,
-                        state_for_height, user_is_away, within_working_hours)
+from .scheduler import (SIT, STAND, duration_for, effective_align, idle_seconds, is_session_locked, next_switch,
+                        other, state_for_height, user_is_away, within_working_hours)
 from .settings_window import SettingsWindow
 from .tips import TipPicker
 
@@ -75,6 +75,7 @@ class DeskflowApp(QObject):
         except (KeyError, ValueError, TypeError):
             self._office_last = datetime.now()
         self._prompt_opened_at: datetime | None = None  # unanswered reminders close themselves
+        self._slot: datetime | None = None  # the scheduled time of the open reminder, to keep the clock rhythm
         self.office_snooze: datetime | None = None
         self.probe_timer = QTimer(self)
         self.probe_timer.setInterval(PROBE_MS)
@@ -491,6 +492,7 @@ class DeskflowApp(QObject):
             self.prompt_kind = "move"
             self.prompt_open = True
             self._prompt_opened_at = now
+            self._slot = next_switch(self.office_last, SIT, self.s)  # the regular time, also when snoozed
             # Always a concrete stand-up task: without a desk to move, the task is the reminder.
             sat = int((now - self.office_last).total_seconds() // 60)
             self.popup.ask_move(self.tips.pick_away(), sat)
@@ -627,10 +629,26 @@ class DeskflowApp(QObject):
         self.current_tip = self.tips.pick(target) if self.s.show_tips else None
         return self.current_tip
 
+    def _rhythm_anchor(self, state: str) -> datetime:
+        """Where the next period counts from, after a reminder is answered.
+
+        With clock alignment, from the slot the reminder was for: a break at 14:30 done at 14:41
+        is followed by 15:00, not 15:30. Unless that leaves less than half a period; then from now.
+        Without alignment, from now.
+        """
+        now = datetime.now()
+        slot, self._slot = self._slot, None
+        if slot is None or slot > now or effective_align(self.s) == "none":
+            return now
+        if next_switch(slot, state, self.s) - now < duration_for(state, self.s) / 2:
+            return now
+        return slot
+
     def _prompt(self, target: str):
         self.target = target
         self.prompt_open = True
         self._prompt_opened_at = datetime.now()
+        self._slot = next_switch(self.last_change, self.state, self.s)  # the regular time, also when snoozed
         minutes = int((datetime.now() - self.last_change).total_seconds() // 60)
         self.popup.ask(target, self.s.mode == "auto", self.s.countdown_seconds, minutes,
                        tip=self._pick_tip(target))
@@ -638,7 +656,7 @@ class DeskflowApp(QObject):
     def _on_go(self):
         if self.prompt_kind == "move":  # movement break done
             self.prompt_kind, self.prompt_open = "desk", False
-            self.office_last, self.office_snooze = datetime.now(), None
+            self.office_last, self.office_snooze = self._rhythm_anchor(SIT), None
             self.popup.show_message("Nice one", f"Back to work. Next break at {self._office_due():%H:%M}", 4000)
             self._refresh_ui()
             return
@@ -659,6 +677,7 @@ class DeskflowApp(QObject):
         """Move requested from the settings window (uses the not-yet-saved heights)."""
         if self.desk.busy or self.prompt_open or self.released:
             return
+        self._slot = None
         self.current_tip = None
         self.popup.clear_tip()
         self._start_move(target, height)
@@ -681,13 +700,14 @@ class DeskflowApp(QObject):
             return
         if result.ok:
             self.state = target
-            self.last_change = datetime.now()
+            self.last_change = self._rhythm_anchor(target)
             self.popup.show_message("You're standing now" if target == STAND else "You're sitting now",
                                     f"Next switch at {self._due():%H:%M}",
                                     15000 if tip else 4000, keep_tip=bool(tip))
         else:
             if result.height_mm is not None:
                 self.state = state_for_height(result.height_mm, self.s)
+            self._slot = None
             self.last_change = datetime.now()
             if self.reachable:
                 self.blocked_reason = result.message
@@ -710,10 +730,10 @@ class DeskflowApp(QObject):
         self.prompt_open = False
         if self.prompt_kind == "move":
             self.prompt_kind = "desk"
-            self.office_last, self.office_snooze = datetime.now(), None
+            self.office_last, self.office_snooze = self._rhythm_anchor(SIT), None
         else:
             self.snooze_until = None
-            self.last_change = datetime.now()
+            self.last_change = self._rhythm_anchor(self.state)
         self._refresh_ui()
 
     def _switch_now(self):
@@ -721,6 +741,7 @@ class DeskflowApp(QObject):
             return
         target = other(self.state)
         height = self.s.stand_height_mm if target == STAND else self.s.sit_height_mm
+        self._slot = None  # by hand: the next period counts from now
         self._start_move(target, height, tip=self._pick_tip(target))
 
     # ----- pause / resume -----
