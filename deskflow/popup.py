@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QElapsedTimer, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (BodyLabel, CaptionLabel, FluentIcon, PrimaryPushButton, PushButton, StrongBodyLabel,
                             TransparentToolButton, isDarkTheme)
 
@@ -174,17 +174,28 @@ class SwitchPopup(QWidget):
         top.addWidget(self.ring)
         top.addLayout(text, 1)
         top.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
-        buttons = QHBoxLayout()
+        # Footer: the buttons while asking, then a status line of the same height, so the box keeps
+        # its size from the question to the end (moving, arrived, done) and reads as one notification.
+        self.button_row = QWidget(self)
+        buttons = QHBoxLayout(self.button_row)
+        buttons.setContentsMargins(0, 0, 0, 0)
         buttons.setSpacing(8)
         buttons.addWidget(self.go_btn, 1)
         buttons.addWidget(self.snooze_btn)
         buttons.addWidget(self.cancel_btn)
+        self.footer_note = CaptionLabel(self)
+        self.footer_note.setTextColor(QColor("#5F5E5A"), QColor("#B4B2A9"))
+        self.footer_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.footer = QStackedWidget(self)
+        self.footer.addWidget(self.button_row)
+        self.footer.addWidget(self.footer_note)
+        self.footer.setFixedHeight(self.go_btn.sizeHint().height())
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 12, 18)
         root.setSpacing(12)
         root.addLayout(top)
         root.addWidget(self.tip_strip)
-        root.addLayout(buttons)
+        root.addWidget(self.footer)
 
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -270,11 +281,13 @@ class SwitchPopup(QWidget):
         self.ring.remaining = None
         self.ring.state = target
         self.title.setText("Moving to standing position…" if target == STAND else "Moving to sitting position…")
-        self.subtitle.setText("Press the desk panel to stop it.")
-        self._set_buttons_visible(False)
+        self.subtitle.setText("Takes a few seconds.")
+        self._set_footer_note("Press the desk panel to stop it.")
         self._show()
 
-    def show_message(self, title: str, text: str, close_after_ms: int = 6000, keep_tip: bool = False):
+    def show_message(self, title: str, text: str, close_after_ms: int = 6000, keep_tip: bool = False,
+                     footer: str | None = None):
+        """footer: a status line in place of the buttons, so a follow-up keeps the box's size."""
         self._timer.stop()
         self._life.stop()
         self._glide.stop()
@@ -284,7 +297,7 @@ class SwitchPopup(QWidget):
         self.ring.remaining = None
         self.title.setText(title)
         self.subtitle.setText(text)
-        self._set_buttons_visible(False)
+        self._set_footer_note(footer)
         self._bar = 1.0 if close_after_ms else None
         self._show()
         if close_after_ms:
@@ -390,8 +403,20 @@ class SwitchPopup(QWidget):
         signal.emit()
 
     def _set_buttons_visible(self, visible: bool):
-        for b in (self.go_btn, self.snooze_btn, self.cancel_btn):
-            b.setVisible(visible)
+        if visible:
+            self.footer.setCurrentWidget(self.button_row)
+            self.footer.show()
+        else:
+            self._set_footer_note(None)
+
+    def _set_footer_note(self, note: str | None):
+        """A status line in place of the buttons (same height), or no footer at all for a standalone message."""
+        if note is None:
+            self.footer.hide()
+            return
+        self.footer_note.setText(note)
+        self.footer.setCurrentWidget(self.footer_note)
+        self.footer.show()
 
     def _show(self):
         self.tip_strip._apply_colors()

@@ -657,9 +657,9 @@ class DeskflowApp(QObject):
         if self.prompt_kind == "move":  # movement break done
             self.prompt_kind, self.prompt_open = "desk", False
             self.office_last, self.office_snooze = self._rhythm_anchor(SIT), None
-            # Same box, task kept: only the text changes, like after a desk move.
-            self.popup.show_message("Nice one", f"Back to work. Next break at {self._office_due():%H:%M}",
-                                    6000, keep_tip=True)
+            # Same box and size, task kept: only the texts change, the status line takes the buttons' place.
+            self.popup.show_message("Nice one", "Back to work.", 6000, keep_tip=True,
+                                    footer=f"Next break at {self._office_due():%H:%M}")
             self._refresh_ui()
             return
         if self.released:
@@ -704,8 +704,8 @@ class DeskflowApp(QObject):
             self.state = target
             self.last_change = self._rhythm_anchor(target)
             self.popup.show_message("You're standing now" if target == STAND else "You're sitting now",
-                                    f"Next switch at {self._due():%H:%M}",
-                                    15000 if tip else 4000, keep_tip=bool(tip))
+                                    "The desk is in position.", 15000 if tip else 4000, keep_tip=bool(tip),
+                                    footer=f"Next switch at {self._due():%H:%M}")
         else:
             if result.height_mm is not None:
                 self.state = state_for_height(result.height_mm, self.s)
@@ -713,8 +713,8 @@ class DeskflowApp(QObject):
             self.last_change = datetime.now()
             if self.reachable:
                 self.blocked_reason = result.message
-                self.popup.show_message("Desk stopped", result.message +
-                                        " Automatic switching is paused. Use Resume in the tray menu.", 20_000)
+                self.popup.show_message("Desk stopped", result.message, 20_000, keep_tip=bool(tip),
+                                        footer="Switching is paused. Use Resume in the menu.")
             else:
                 self.popup.hide()
         self._refresh_ui()
