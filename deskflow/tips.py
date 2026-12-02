@@ -122,6 +122,26 @@ TIPS: list[Tip] = [
     Tip("water", AWAY, "milk", "Stand up and drink a full glass of water. Standing, yes."),
     Tip("water", AWAY, "coffee", "Going for a coffee? Walk to the farthest machine and drink it standing."),
     Tip("breathe", AWAY, "wind", "Stand up, take three slow, deep breaths, and stretch before you sit back down."),
+    # Legs
+    Tip("move", AWAY, "leg", "Stand up and do 10 knee raises, left and right, like a slow march."),
+    Tip("move", AWAY, "leg", "Stand up, hold the back of your chair and swing each leg forward and back 10 times."),
+    Tip("move", AWAY, "standing", "Stand up and lift each leg out to the side 10 times. Hold the desk if you like."),
+    Tip("move", AWAY, "chair", "Chair squats: stand up and sit back down 10 times, without using your hands."),
+    Tip("stretch", AWAY, "shoe", "Stand up, step one foot back and press the heel down. Calf stretch, 15 seconds a side."),
+    Tip("stretch", AWAY, "standing",
+        "Stand up, hold your chair and pull one heel towards your bottom for 15 seconds, then switch."),
+    # Stretches, twists and bends
+    Tip("stretch", AWAY, "sparkles", "Stand up, clasp your hands behind your back and open your chest for 15 seconds."),
+    Tip("stretch", AWAY, "brain", "Stand up and slowly tilt your head ear to shoulder, left and right, 5 times."),
+    Tip("stretch", AWAY, "dance", "Stand up, cross your arms on your chest and turn your upper body left and right 10 times."),
+    Tip("stretch", AWAY, "raise", "Stand up, one arm over your head, and lean gently to the other side. 5 times each way."),
+    Tip("stretch", AWAY, "bowing", "Stand up and slowly roll down towards your toes, then back up. Knees soft, no bouncing."),
+    Tip("stretch", AWAY, "bowing", "Stand up, hands on your thighs, and slowly round and arch your back 5 times."),
+    # Water, window, walking
+    Tip("water", AWAY, "ice", "Get up and fetch a fresh glass of water from the kitchen, not the bottle on your desk."),
+    Tip("eyes", AWAY, "window", "Get up and stare out the window for a minute. Find the farthest roof, tree or cloud."),
+    Tip("move", AWAY, "walking", "Get up and walk around for a minute: the office, the corridor, the building."),
+    Tip("move", AWAY, "walking", "Take your next call standing up, or even better, walking."),
 ]
 
 
