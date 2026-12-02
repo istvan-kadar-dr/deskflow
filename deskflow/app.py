@@ -494,6 +494,8 @@ class DeskflowApp(QObject):
                   and now - self.office_last <= duration_for(SIT, self.s) + timedelta(hours=2))
         if not recent:
             self.office_last = now
+        else:
+            self._save_state()  # so the next restart keeps it too
         self.office_snooze = None
         self.probe_timer.start()
         log.info("Desk not nearby; away-from-desk mode, checking every %d min", PROBE_MS // 60_000)
