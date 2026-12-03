@@ -82,6 +82,10 @@ class DeskController(QObject):
         self._busy = False
         self.hold = True  # keep the connection open between operations
         self._driver: DeskDriver | None = None  # of the open connection
+        # Every client this process opened. A connection the app lost track of (e.g. one macOS completed
+        # after the attempt had timed out) would hold the desk unseen: the desk stops advertising, so no
+        # computer can find it until this process quits. Such leftovers are closed by _sweep().
+        self._clients: set[BleakClient] = set()
         self.link = DISCONNECTED
 
     @property
@@ -205,18 +209,42 @@ class DeskController(QObject):
         driver, self._driver = self._driver, None
         if driver is not None:
             await self._close(driver)
+        await self._sweep()
 
-    @staticmethod
-    async def _close(driver: DeskDriver) -> None:
+    async def _close(self, driver: DeskDriver) -> None:
         try:
             if driver.client.is_connected:
                 await driver.close()
         except Exception as e:  # noqa: BLE001
             log.warning("Driver close failed: %s", e)
+        await self._discard(driver.client)
+
+    async def _discard(self, client: BleakClient) -> None:
+        """Disconnect a client (also cancels a connection still being made) and forget it once it's gone."""
         try:
-            await driver.client.disconnect()
+            await client.disconnect()
         except Exception as e:  # noqa: BLE001
             log.warning("Disconnect failed: %s", e)
+        try:
+            gone = not client.is_connected
+        except Exception:  # noqa: BLE001
+            gone = True
+        if gone:
+            self._clients.discard(client)  # otherwise kept, so the next sweep tries again
+
+    async def _sweep(self) -> None:
+        """Close every connection of this process that isn't the one in use."""
+        current = self._driver.client if self._driver is not None else None
+        for client in list(self._clients):
+            if client is current:
+                continue
+            try:
+                connected = client.is_connected
+            except Exception:  # noqa: BLE001
+                connected = False
+            if connected:
+                log.warning("Closing a leftover connection to the desk")
+            await self._discard(client)
 
     async def _release_job(self) -> None:
         async with self._lock:
@@ -232,6 +260,7 @@ class DeskController(QObject):
     async def _connect(self, driver_type: type[DeskDriver]) -> BleakClient:
         if not self.address:
             raise DeskError("No desk selected. Open Settings and scan for your desk.")
+        await self._sweep()  # a leftover connection of ours would hide the desk from the search below
         device = None
         for _ in range(2):  # two short listens, so a missed advertisement isn't mistaken for "away"
             device = await BleakScanner.find_device_by_address(self.address, timeout=6.0)
@@ -241,11 +270,16 @@ class DeskController(QObject):
             raise DeskNotNearby("Desk not nearby.")
         last_err: Exception | None = None
         for attempt in range(1, CONNECT_ATTEMPTS + 1):
+            client = BleakClient(device, timeout=15.0, disconnected_callback=self._on_disconnect)
+            self._clients.add(client)
             try:
-                client = BleakClient(device, timeout=15.0, disconnected_callback=self._on_disconnect)
                 await client.connect()
                 return client
-            except Exception as e:  # noqa: BLE001
+            except BaseException as e:
+                # A failed or cancelled attempt may still have connected (or connect later): close it.
+                await self._discard(client)
+                if not isinstance(e, Exception):
+                    raise
                 last_err = e
                 log.warning("Connect attempt %d failed: %s", attempt, e)
                 await asyncio.sleep(1.0)
@@ -300,6 +334,7 @@ class DeskController(QObject):
         async with self._lock:
             found = False
             try:
+                await self._sweep()  # our own leftover connection would keep the desk invisible
                 if self.address:
                     found = await BleakScanner.find_device_by_address(self.address, timeout=6.0) is not None
             except Exception as e:  # noqa: BLE001  (e.g. Bluetooth switched off)
