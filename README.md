@@ -48,10 +48,7 @@ The hard part is remembering. You get into the flow, and three hours later you n
 ### Without a standing desk: movement breaks
 
 - **On your rhythm:** every 30 or 60 minutes, or whatever you set.
-- **A concrete task each time**, one of 34:
-  - **Move:** 10 squats, calf raises, knee raises, march in place, one flight of stairs, walk over to a colleague
-  - **Stretch:** reach for the ceiling, roll your shoulders, twist and bend gently, open your chest
-  - **Eyes and water:** stare out of the window for a minute, refill your water and drink it standing
+- **A concrete task each time that supports your health:** move, stretch, rest your eyes, drink water. For example: *"Stand up and do 10 squats. Your chair will still be there."*
 - **Done / +5 min / Skip:** answer when it suits you.
 - **Walk away freely:** the popup waits while the computer is locked, so you can click *Done* when you're back.
 - **Keeps the rhythm:** with breaks on the clock, a 14:30 break done at 14:41 is still followed by 15:00.
