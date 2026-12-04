@@ -21,6 +21,10 @@
   </tr>
 </table>
 
+**Use:** [Why](#why) · [Two ways to use it](#two-ways-to-use-it) · [Get started](#get-started) · [Settings](#what-you-can-set) · [Safety](#safety-first)<br>
+**Details:** [Compatibility](#compatibility) · [Windows](#install-on-windows) · [macOS](#install-on-macos) · [Heights](#set-your-heights) · [Several computers](#switching-between-computers) · [Troubleshooting](#troubleshooting)<br>
+**Develop:** [Run and test](#for-developers) · [How it's built](#how-its-built) · [Add your desk](#add-your-desk) · [License](#license)
+
 ## Why
 
 Sitting for hours on end is bad for you: for your back, your neck, your circulation, and your energy in the afternoon. The fix isn't heroic: **get up and change position regularly**, every half hour or hour, even if just for a minute.
