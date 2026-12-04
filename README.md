@@ -36,27 +36,37 @@ The hard part is remembering. You get into the flow, and three hours later you n
 | You do | Do the task, click **Done** (or **+5 min**, **Skip**) | Nothing: the desk moves after a countdown. Or choose *Remind me only* and click to move it |
 | Setup | None. Install and go | Pair the desk once and set your two heights |
 
-You don't have to choose once and for all. Deskflow picks the mode by itself: with a laptop that you take from your standing desk at home to an ordinary desk at the office, it **moves the desk at home** and **gives movement breaks at the office**, and switches back when the desk is in reach again.
+**Picks the mode by itself:**
+- Desk in reach (e.g. at home): the **desk moves**.
+- No desk in reach (e.g. a laptop at the office): **movement breaks**.
+- Switches back automatically when the desk is in reach again.
 
 ### Without a standing desk: movement breaks
 
-Every 30 or 60 minutes (or whatever you set), a popup comes up: *Time to stand up — you've been sitting for 30 min*, with one of **34 stand-up tasks**:
-
-- **Move:** 10 squats, calf raises, knee raises, march in place, take one flight of stairs, walk over to a colleague instead of sending that message
-- **Stretch:** reach for the ceiling, roll your shoulders, gently twist and bend, open your chest, stretch your calves
-- **Eyes and water:** stare out of the window for a minute, refill your water and drink it standing
-
-Click **Done** when you've done it, **+5 min** if you're in the middle of something, or **Skip**. Walked away and locked the computer? The popup waits, so you can click *Done* when you're back. With breaks on the clock, late answers don't shift your rhythm: a 14:30 break done at 14:41 is still followed by 15:00.
+- **On your rhythm:** every 30 or 60 minutes, or whatever you set.
+- **A concrete task each time**, one of 34:
+  - **Move:** 10 squats, calf raises, knee raises, march in place, one flight of stairs, walk over to a colleague
+  - **Stretch:** reach for the ceiling, roll your shoulders, twist and bend gently, open your chest
+  - **Eyes and water:** stare out of the window for a minute, refill your water and drink it standing
+- **Done / +5 min / Skip:** answer when it suits you.
+- **Walk away freely:** the popup waits while the computer is locked, so you can click *Done* when you're back.
+- **Keeps the rhythm:** with breaks on the clock, a 14:30 break done at 14:41 is still followed by 15:00.
 
 ### With a standing desk: the desk moves
 
-Deskflow switches your desk between your sitting and standing heights on a schedule. A popup counts down (*Go now*, *+5 min*, *Cancel*), then the desk moves, with a progress bar that follows its real position. Each switch comes with a friendly tip: drink some water, unclench your jaw, do 5 squats ("nobody is watching, probably"). Prefer to decide yourself? *Remind me only* just asks, and the desk moves when you click.
-
-It works with the **IKEA IDÅSEN** and other desks with a **LINAK Bluetooth controller**. It's careful: it only moves after a countdown or your click, and it **stops instead of pushing** as soon as anything is off. See [Safety first](#safety-first).
+- **Sitting and standing height** switched on your rhythm.
+- **Countdown first:** *Go now*, *+5 min* or *Cancel*, then the desk moves.
+- **Or just a reminder:** with *Remind me only*, the desk moves when you click.
+- **Live progress bar** that follows the desk's real position.
+- **A friendly tip** with every switch: drink some water, unclench your jaw, do 5 squats ("nobody is watching, probably").
+- **Careful:** moves only after a countdown or your click, and **stops instead of pushing** as soon as anything is off. See [Safety first](#safety-first).
+- **Supported desks:** IKEA IDÅSEN and other desks with a LINAK Bluetooth controller.
 
 ### Another standing desk?
 
-Deskflow supports LINAK desks today, but only one small file knows about LINAK. Every other part (schedule, popups, settings, connection, safety checks) works for any desk. **Feel free to add yours:** [Add your desk](#add-your-desk) shows how, usually in about 50 lines, and a pull request is very welcome.
+- **Only one small file** in Deskflow knows about LINAK.
+- **Everything else works for any desk:** schedule, popups, settings, connection, safety checks.
+- **Feel free to add yours:** [Add your desk](#add-your-desk) shows how, usually in about 50 lines. Pull requests are very welcome.
 
 ## Get started
 
