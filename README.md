@@ -162,11 +162,14 @@ Hold the Bluetooth button on the desk panel until the blue light blinks, then ad
 ```powershell
 git clone https://github.com/istvan-kadar-dr/deskflow.git
 cd deskflow
-pip install -r requirements.txt
-pythonw run_deskflow.pyw
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pythonw run_deskflow.pyw
 ```
 
-Use `python -m deskflow` instead if you want to see a console. Settings and the log are stored in `%APPDATA%\Deskflow`.
+Use `.venv\Scripts\python -m deskflow` instead if you want to see a console. Settings and the log are stored in `%APPDATA%\Deskflow`; if Deskflow ever fails to start, the reason is in `crash.log` there.
+
+*Start with Windows* adds a Task Scheduler task called **Deskflow** that starts it 10 seconds after you sign in. Install into the project's `.venv` as above: packages installed with `pip install --user` from inside a sandboxed app (for example an app-store terminal or an AI coding app) may be invisible to programs started by Windows at sign-in.
 
 Then [set your heights](#set-your-heights).
 

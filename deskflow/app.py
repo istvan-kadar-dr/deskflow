@@ -129,8 +129,9 @@ class DeskflowApp(QObject):
             autostart.set_enabled(self.s.start_with_windows)
             self.s.first_run_done = True
             self.s.save()
-        elif IS_MAC:
-            autostart.set_enabled(self.s.start_with_windows)  # the app may have been moved since
+        else:
+            # The app may have been moved since; on Windows this also moves older setups to the logon task.
+            autostart.set_enabled(self.s.start_with_windows)
         self._refresh_ui()
         self.tray.show()
         if IS_MAC and not self.s.desk_address:
@@ -811,6 +812,8 @@ def main():
             pass
     logging.basicConfig(filename=LOG_PATH, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from . import __version__
+    log.info("Deskflow %s starting", __version__)  # shows in the log whether a start at login happened
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("Deskflow")
