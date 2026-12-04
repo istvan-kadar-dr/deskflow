@@ -61,6 +61,7 @@ class DeskflowApp(QObject):
         self.prompt_open = False
         self.target: str | None = None
         self._first_scan = False
+        self._first_run = False  # set in start()
         self.tips = TipPicker()
         self.current_tip = None
         self.retry_after: datetime | None = None  # back-off after a failed connection
@@ -125,7 +126,8 @@ class DeskflowApp(QObject):
 
     # ----- startup -----
     def start(self):
-        if not self.s.first_run_done:
+        first_run = self._first_run = not self.s.first_run_done
+        if first_run:
             autostart.set_enabled(self.s.start_with_windows)
             self.s.first_run_done = True
             self.s.save()
@@ -134,12 +136,14 @@ class DeskflowApp(QObject):
             autostart.set_enabled(self.s.start_with_windows)
         self._refresh_ui()
         self.tray.show()
-        if IS_MAC and not self.s.desk_address:
-            self._open_settings()  # menu bar icons are easy to miss; heights need setting anyway
+        if IS_MAC and first_run:
+            self._open_settings()  # menu bar icons are easy to miss
         if self.s.desk_address:
             self.desk.hold = not self.released
             self._read_height()
         else:
+            # No standing desk (yet): movement breaks right away; look for a desk once, in the background.
+            self._initial_read = False
             self._first_scan = True
             self.desk.scan()
         self.timer.start()
@@ -194,9 +198,18 @@ class DeskflowApp(QObject):
 
     def _refresh_ui(self):
         pos = "Standing" if self.state == STAND else "Sitting"
-        if self.released:
+        if not self.s.desk_address:
+            # No standing desk: movement breaks are the whole app, so this is the normal look, not an error.
+            badge = "paused" if self.paused_until else None
+            if self.paused_until:
+                status = f"Paused until {self.paused_until:%H:%M}"
+            elif self.s.away_reminders:
+                status = f"Next move break at {self._office_due():%H:%M}"
+            else:
+                status = "Move breaks are off (Settings)"
+        elif self.released:
             badge, status = "away", "Disconnected on this computer"
-        elif not self.desk_nearby and self.s.desk_address:
+        elif not self.desk_nearby:
             badge = "away"
             if self.paused_until:
                 status = f"Desk not nearby · paused until {self.paused_until:%H:%M}"
@@ -206,8 +219,6 @@ class DeskflowApp(QObject):
                 status = "Desk not nearby"
         elif self.blocked_reason:
             badge, status = "error", "Stopped: needs your attention"
-        elif not self.s.desk_address:
-            badge, status = "error", "No desk selected"
         elif not self.reachable:
             badge, status = "error", f"{pos} · desk not reachable"
         elif self.paused_until:
@@ -220,7 +231,8 @@ class DeskflowApp(QObject):
         self.status_action.setText(status)
         self.switch_action.setText("Stand up now" if self.state == SIT else "Sit down now")
         self.switch_action.setIcon(FluentIcon.UP if self.state == SIT else FluentIcon.DOWN)
-        self.switch_action.setVisible(self.desk_nearby and not self.released)
+        self.switch_action.setVisible(self.desk_nearby and bool(self.s.desk_address) and not self.released)
+        self.connect_action.setVisible(bool(self.s.desk_address))
         self._refresh_link()
         paused = bool(self.paused_until or self.blocked_reason)
         self.resume_action.setVisible(paused)
@@ -363,14 +375,17 @@ class DeskflowApp(QObject):
             return
         if self._hold_while_present():
             return
-        if (self.desk.busy or self.prompt_open or self.pending_check or self.blocked_reason
-                or self._initial_read or not self.s.desk_address):
+        no_desk = not self.s.desk_address  # movement breaks only
+        if self.desk.busy or self.prompt_open or self.pending_check or self.blocked_reason or self._initial_read:
             return
         if self.paused_until:
             if now < self.paused_until:
                 return
             self.paused_until = None
-            self.last_change = now
+            if no_desk:
+                self.office_last = now
+            else:
+                self.last_change = now
         if not within_working_hours(now, self.s):
             if now - self.last_change > timedelta(minutes=10):  # keep the timer fresh, without log spam
                 self.snooze_until = None
@@ -383,7 +398,7 @@ class DeskflowApp(QObject):
         presence = self._presence(now)
         if presence == "away":
             return
-        if not self.desk_nearby:
+        if no_desk or not self.desk_nearby:
             self._office_tick(now, presence)
             return
         if presence == "back_after_break" and now >= self._due():
@@ -476,7 +491,7 @@ class DeskflowApp(QObject):
         away_for = now - self.away_since
         self.away_since = None
         log.info("User back after %d min", away_for.total_seconds() // 60)
-        period = duration_for(self.state if self.desk_nearby else SIT, self.s)
+        period = duration_for(self.state if self.desk_nearby and self.s.desk_address else SIT, self.s)
         return "back_after_break" if away_for >= period else "present"
 
     # ----- away from the desk -----
@@ -606,7 +621,8 @@ class DeskflowApp(QObject):
     def _on_scan_failed(self, message: str):
         if self._first_scan:
             self._first_scan = False
-            self.tray.showMessage("Deskflow", message, QSystemTrayIcon.MessageIcon.Warning, 8000)
+            if self._first_run:  # without a desk, Bluetooth problems don't matter at every start
+                self.tray.showMessage("Deskflow", message, QSystemTrayIcon.MessageIcon.Warning, 8000)
 
     def _on_scan(self, found: list):
         if not self._first_scan:
@@ -620,9 +636,12 @@ class DeskflowApp(QObject):
             self.tray.showMessage("Deskflow", f"Connected to {self.s.desk_name}.",
                                   QSystemTrayIcon.MessageIcon.Information, 5000)
             self.desk.read_height()
-        else:
-            self.tray.showMessage("Deskflow", "No desk found. Open Settings to search again.",
-                                  QSystemTrayIcon.MessageIcon.Warning, 8000)
+        elif self._first_run:  # said once; after that, no desk is simply how this computer is used
+            self.tray.showMessage(
+                "Deskflow",
+                "No standing desk found, so Deskflow will remind you to get up and move. "
+                "Got one? Open Settings and click Find desk.",
+                QSystemTrayIcon.MessageIcon.Information, 10000)
         self._refresh_ui()
 
     # ----- prompting & moving -----
