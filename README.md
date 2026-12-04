@@ -21,7 +21,7 @@
   </tr>
 </table>
 
-**Use:** [Why](#why) · [Two ways to use it](#two-ways-to-use-it) · [Get started](#get-started) · [Settings](#what-you-can-set) · [Safety](#safety-first)<br>
+**Use:** [Why](#why) · [Two ways to use it](#two-ways-to-use-it) · [Settings](#what-you-can-set) · [Get started](#get-started) · [Safety](#safety-first)<br>
 **Details:** [Compatibility](#compatibility) · [Windows](#install-on-windows) · [macOS](#install-on-macos) · [Heights](#set-your-heights) · [Several computers](#switching-between-computers) · [Troubleshooting](#troubleshooting)<br>
 **Develop:** [Run and test](#for-developers) · [How it's built](#how-its-built) · [Add your desk](#add-your-desk) · [License](#license)
 
@@ -69,6 +69,25 @@ The hard part is remembering. You get into the flow, and three hours later you n
 - **Everything else works for any desk:** schedule, popups, settings, connection, safety checks.
 - **Feel free to add yours:** [Add your desk](#add-your-desk) shows how, usually in about 50 lines. Pull requests are very welcome.
 
+## What you can set
+
+<p align="center">
+  <img src="docs/settings.png" alt="Deskflow settings: desk and connection, heights, schedule, countdown, healthy tips, away behaviour, start with Windows" width="420">
+</p>
+
+- **Rhythm:** every 30 or 60 minutes, or custom, with separate sitting and standing times (for example 45 minutes sitting, 15 standing).
+- **On the clock:** optionally only on full or half hours. It's offered when your times fit the clock.
+- **Automatic or reminder** (standing desk): move after a countdown, or only ask.
+- **Healthy tips** with every desk switch, on or off.
+- **Movement breaks** when there's no desk nearby: *Remind me to move* or *Stay quiet*.
+- **Smart pauses:**
+  - Nothing happens while your computer is locked or you're away (no keyboard or mouse for a few minutes).
+  - Pause for an hour or until tomorrow from the menu.
+  - An optional working-hours window.
+- **Start with Windows / Open at login**, on by default.
+
+Moved the desk by hand with its panel? Deskflow notices and counts from there. The look follows your system's light or dark mode.
+
 ## Get started
 
 **Windows**
@@ -86,25 +105,6 @@ The hard part is remembering. You get into the flow, and three hours later you n
 4. **Standing desk:** hold the Bluetooth button on the desk panel until it blinks, and choose **Connect** when macOS asks to pair. Then [set your heights](#set-your-heights).
 
 <sub>Close the IKEA / LINAK phone app first: the desk accepts one connection at a time. Something not working? See [Troubleshooting](#troubleshooting).</sub>
-
-## What you can set
-
-<p align="center">
-  <img src="docs/settings.png" alt="Deskflow settings window" width="460">
-</p>
-
-- **Rhythm:** every 30 or 60 minutes, or custom, with separate sitting and standing times (for example 45 minutes sitting, 15 standing).
-- **On the clock:** optionally only on full or half hours. It's offered when your times fit the clock.
-- **Automatic or reminder** (standing desk): move after a countdown, or only ask.
-- **Healthy tips** with every desk switch, on or off.
-- **Movement breaks** when there's no desk nearby: *Remind me to move* or *Stay quiet*.
-- **Smart pauses:**
-  - Nothing happens while your computer is locked or you're away (no keyboard or mouse for a few minutes).
-  - Pause for an hour or until tomorrow from the menu.
-  - An optional working-hours window.
-- **Start with Windows / Open at login**, on by default.
-
-Moved the desk by hand with its panel? Deskflow notices and counts from there. The look follows your system's light or dark mode.
 
 ## Safety first
 
