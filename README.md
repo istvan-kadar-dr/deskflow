@@ -1,84 +1,103 @@
 <h1 align="center">Deskflow</h1>
 
 <p align="center">
-  <b>Do you forget yourself sitting? Here's the fix.</b><br>
-  A tiny app for Windows and macOS that moves your standing desk up and down on a schedule,<br>
-  so your body keeps moving while your mind stays on the work.
+  <b>Don't sit all day.</b><br>
+  Deskflow reminds you to get up and move, on a rhythm you choose.<br>
+  Got a standing desk? Then it moves the desk for you too.
 </p>
 
 <p align="center">
-  <b>Windows 10 / 11</b> &nbsp;·&nbsp; <b>macOS 15 or newer</b> (Apple silicon) &nbsp;·&nbsp; <b>IKEA IDÅSEN</b> and other LINAK Bluetooth desks
+  <b>Windows 10 / 11</b> &nbsp;·&nbsp; <b>macOS 15 or newer</b> (Apple silicon) &nbsp;·&nbsp; works <b>with or without</b> a standing desk
 </p>
 
-<p align="center">
-  <img src="docs/popup-tip.png" alt="Deskflow popup: Time to stand up, with a tip to balance on one leg for 15 seconds" width="470">
-</p>
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/popup-break.png" alt="Movement break: Time to stand up. You've been sitting for 30 min. Stand up and do 10 squats." width="380"></td>
+    <td align="center"><img src="docs/popup-tip.png" alt="Standing desk: Time to stand up. Desk moves to standing position in 10 s, with a tip to balance on one leg." width="380"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>No standing desk:</b> a movement break</sub></td>
+    <td align="center"><sub><b>Standing desk:</b> the desk goes up by itself</sub></td>
+  </tr>
+</table>
+
+## Why
+
+Sitting for hours on end is bad for you: for your back, your neck, your circulation, and your energy in the afternoon. The fix isn't heroic: **get up and change position regularly**, every half hour or hour, even if just for a minute.
+
+The hard part is remembering. You get into the flow, and three hours later you notice you haven't moved. Deskflow takes that off your mind: it sits quietly in the tray (Windows) or the menu bar (macOS), and when it's time, it tells you, with a small, concrete thing to do.
+
+## Two ways to use it
+
+| | **Without a standing desk** | **With a standing desk** |
+|---|---|---|
+| What happens | A **movement break**: a popup asks you to stand up, with a short task | Your **desk switches** between sitting and standing height |
+| Example | *"Stand up and do 10 squats. Your chair will still be there."* | *"Desk moves to standing position in 10 s"*, with a tip like *"Balance on one leg for 15 seconds"* |
+| You do | Do the task, click **Done** (or **+5 min**, **Skip**) | Nothing: the desk moves after a countdown. Or choose *Remind me only* and click to move it |
+| Setup | None. Install and go | Pair the desk once and set your two heights |
+
+You don't have to choose once and for all. Deskflow picks the mode by itself: with a laptop that you take from your standing desk at home to an ordinary desk at the office, it **moves the desk at home** and **gives movement breaks at the office**, and switches back when the desk is in reach again.
+
+### Without a standing desk: movement breaks
+
+Every 30 or 60 minutes (or whatever you set), a popup comes up: *Time to stand up — you've been sitting for 30 min*, with one of **34 stand-up tasks**:
+
+- **Move:** 10 squats, calf raises, knee raises, march in place, take one flight of stairs, walk over to a colleague instead of sending that message
+- **Stretch:** reach for the ceiling, roll your shoulders, gently twist and bend, open your chest, stretch your calves
+- **Eyes and water:** stare out of the window for a minute, refill your water and drink it standing
+
+Click **Done** when you've done it, **+5 min** if you're in the middle of something, or **Skip**. Walked away and locked the computer? The popup waits, so you can click *Done* when you're back. With breaks on the clock, late answers don't shift your rhythm: a 14:30 break done at 14:41 is still followed by 15:00.
+
+### With a standing desk: the desk moves
+
+Deskflow switches your desk between your sitting and standing heights on a schedule. A popup counts down (*Go now*, *+5 min*, *Cancel*), then the desk moves, with a progress bar that follows its real position. Each switch comes with a friendly tip: drink some water, unclench your jaw, do 5 squats ("nobody is watching, probably"). Prefer to decide yourself? *Remind me only* just asks, and the desk moves when you click.
+
+It works with the **IKEA IDÅSEN** and other desks with a **LINAK Bluetooth controller**. It's careful: it only moves after a countdown or your click, and it **stops instead of pushing** as soon as anything is off. See [Safety first](#safety-first).
+
+### Another standing desk?
+
+Deskflow supports LINAK desks today, but only one small file knows about LINAK. Every other part (schedule, popups, settings, connection, safety checks) works for any desk. **Feel free to add yours:** [Add your desk](#add-your-desk) shows how, usually in about 50 lines, and a pull request is very welcome.
 
 ## Get started
-
-**macOS**
-
-1. Download the `.dmg` from the [latest release](https://github.com/istvan-kadar-dr/deskflow/releases/latest), open it, and drag **Deskflow** to **Applications**.
-2. Open Deskflow. macOS blocks it the first time, because it isn't signed by Apple. Click **Done**, go to **System Settings → Privacy & Security**, and click **Open Anyway**.
-3. Hold the Bluetooth button on the desk panel until it blinks. Open Deskflow, allow Bluetooth, and choose **Connect** when macOS asks to pair.
-4. [Set your heights](#set-your-heights). Done!
 
 **Windows**
 
 1. Download `Deskflow-…-Windows-Setup.exe` from the [latest release](https://github.com/istvan-kadar-dr/deskflow/releases/latest) and run it. No admin rights needed.
 2. Windows may warn *"Windows protected your PC"*, because the installer isn't signed. Click **More info**, then **Run anyway**.
-3. Hold the Bluetooth button on the desk panel until it blinks, and add the desk in Windows Bluetooth settings.
-4. Deskflow starts in the tray (bottom right). [Set your heights](#set-your-heights). Done!
+3. Deskflow starts in the tray (bottom right) and starts with Windows from now on. **No standing desk? You're done.** The first movement break comes in an hour; click the tray icon to change the rhythm.
+4. **Standing desk:** hold the Bluetooth button on the desk panel until it blinks and add the desk in Windows Bluetooth settings. Deskflow finds it; then [set your heights](#set-your-heights).
 
-<sub>Close the IKEA / LINAK phone app first. Something not working? See [Troubleshooting](#troubleshooting). Another desk? See [Compatibility](#compatibility).</sub>
+**macOS**
 
----
+1. Download the `.dmg` from the [latest release](https://github.com/istvan-kadar-dr/deskflow/releases/latest), open it, and drag **Deskflow** to **Applications**.
+2. Open Deskflow. macOS blocks it the first time, because it isn't signed by Apple. Click **Done**, go to **System Settings → Privacy & Security**, and click **Open Anyway**.
+3. Allow Bluetooth when asked (Deskflow uses it to look for a desk). **No standing desk? You're done.**
+4. **Standing desk:** hold the Bluetooth button on the desk panel until it blinks, and choose **Connect** when macOS asks to pair. Then [set your heights](#set-your-heights).
 
-## Why
+<sub>Close the IKEA / LINAK phone app first: the desk accepts one connection at a time. Something not working? See [Troubleshooting](#troubleshooting).</sub>
 
-You bought a standing desk to stand more. Then you got into the flow, and three hours later you notice you never stood up. Most standing desks spend their lives at sitting height.
-
-The aim is not to stand all day. It's to **change position often**. Sitting for hours on end is hard on the back, the neck and circulation, and standing still all day isn't great either. What helps is moving between the two regularly, without having to think about it.
-
-That's what Deskflow does. Every 30 or 60 minutes (or whatever you choose) a small popup tells you it's time to switch and counts down. If you don't stop it, the desk moves by itself. You don't need willpower or a timer, and you can't simply forget.
-
-## How it works
-
-1. Deskflow sits quietly in the system tray (Windows) or the menu bar (macOS), and starts when you log in.
-2. When it's time to switch, a popup appears in the bottom-right corner on Windows, or the top-right corner on macOS:
-
-   | Automatic mode | Reminder mode |
-   |---|---|
-   | <img src="docs/popup-countdown.png" alt="Countdown popup" width="360"> | <img src="docs/popup-reminder.png" alt="Reminder popup" width="360"> |
-   | Counts down, then moves the desk. *Go now*, *+5 min* or *Cancel*. | Only asks. The desk moves when you click. |
-
-3. The desk moves to your saved sitting or standing height, with a progress bar to follow along, and the next switch is scheduled.
-
-## Features
-
-- **Two positions, one rhythm:** your sitting and standing heights, switched every 30 or 60 minutes, or on a custom schedule with separate sitting and standing times (for example 45 min sitting and 15 min standing).
-- **Clock alignment:** optionally switch only on full or half hours.
-- **Automatic or reminder mode:** let the desk move by itself, or just get nudged.
-- **Healthy tips:** every switch comes with a friendly, colorful nudge: drink some water, look out the window for 20 seconds, do 5 squats ("nobody is watching, probably"), roll your shoulders, take three deep breaths. There are 35 tips, matched to whether you're standing up or sitting down, and they never repeat back to back. You can turn them off in Settings.
-- **Live progress:** while the desk moves, a bar along the bottom of the popup follows its real position and glides smoothly to the end.
-- **Smart pauses:**
-  - It doesn't move while your computer is locked or idle, because nobody is at the desk.
-  - Pause for an hour or until tomorrow from the menu.
-  - An optional working-hours window.
-- **Follows you:** move the desk by hand with its panel, and Deskflow notices and restarts the timer from there.
-- **Away from your desk:** take your laptop to the office and Deskflow notices the desk isn't nearby. You get one notification, the icon turns grey, and it quietly looks for the desk every few minutes. It reconnects by itself when you're back. Meanwhile you're sitting at a normal desk, so on the same rhythm it gives you a short stand-up task: 10 squats, a walk to the window, a glass of water drunk standing (or it stays quiet, your choice).
-- **One computer in control:** Settings and the menu show whether this computer is connected to the desk, with a *Connect* / *Disconnect* button. The desk accepts one connection at a time, so whichever computer holds it is the only one that can move the desk.
-- **Easy setup:** it finds the desk by itself. Set a height with the desk panel, then click *Use current*. Use the *Sit* and *Stand* test buttons to try both heights before saving.
+## What you can set
 
 <p align="center">
   <img src="docs/settings.png" alt="Deskflow settings window" width="460">
 </p>
 
-The look follows the light or dark mode of your system.
+- **Rhythm:** every 30 or 60 minutes, or custom, with separate sitting and standing times (for example 45 minutes sitting, 15 standing).
+- **On the clock:** optionally only on full or half hours. It's offered when your times fit the clock.
+- **Automatic or reminder** (standing desk): move after a countdown, or only ask.
+- **Healthy tips** with every desk switch, on or off.
+- **Movement breaks** when there's no desk nearby: *Remind me to move* or *Stay quiet*.
+- **Smart pauses:**
+  - Nothing happens while your computer is locked or you're away (no keyboard or mouse for a few minutes).
+  - Pause for an hour or until tomorrow from the menu.
+  - An optional working-hours window.
+- **Start with Windows / Open at login**, on by default.
+
+Moved the desk by hand with its panel? Deskflow notices and counts from there. The look follows your system's light or dark mode.
 
 ## Safety first
 
-A desk that moves by itself must never force anything. Deskflow:
+This is about the standing desk mode. A desk that moves by itself must never force anything. Deskflow:
 
 - only moves after a **countdown** or **your confirmation**,
 - watches the desk's position and speed during every move, and **gives up instead of pushing** if the desk:
@@ -88,7 +107,8 @@ A desk that moves by itself must never force anything. Deskflow:
   - takes too long,
 - **never retries** a failed move. It pauses automatic switching until you choose *Resume* in the menu,
 - always sends a **stop** command at the end of a move,
-- never goes outside the height range of your type of desk.
+- never goes outside the height range of your type of desk,
+- doesn't start a move while your computer is locked or you're away (with *Skip when I'm away*, on by default), and lets go of the desk when the computer locks or sleeps.
 
 These rules are the same for every desk. A [driver](#add-your-desk) can't switch them off.
 
@@ -98,17 +118,18 @@ Pressing the desk panel during a move stops it. Still, keep the space under and 
 
 ## Compatibility
 
-Deskflow currently supports desks with a **LINAK Bluetooth controller**, such as the IKEA IDÅSEN. It needs a computer with Bluetooth LE running Windows 10 or 11, or macOS. The macOS download is for macOS 15 or newer on Apple silicon (M1 or later), and has been used with a desk on macOS 26. On macOS 15, automated builds check that the app starts.
+Deskflow runs on Windows 10 or 11, and on macOS 15 or newer on Apple silicon (M1 or later). Movement breaks work on any such computer. For the standing desk mode, the computer needs Bluetooth LE, and the desk needs a **LINAK Bluetooth controller**, such as the IKEA IDÅSEN.
 
 There is no common Bluetooth language for standing desks: nearly every maker has its own. But only one small file in Deskflow knows about LINAK, so **you can [add your own desk](#add-your-desk)**.
 
 | Desk | Works? |
 |---|---|
+| No standing desk | Yes: movement breaks |
 | IKEA IDÅSEN | Yes, tested |
 | Other desks with a LINAK DPG1C panel | Probably, not tested |
 | Other LINAK panels | Unknown, they may expect a different start |
 | Other Bluetooth desks | Not yet, they need a [driver](#add-your-desk) |
-| Desks without Bluetooth | No |
+| Desks without Bluetooth | Use movement breaks, and move the desk with its panel |
 
 ### Tested with
 
@@ -149,24 +170,19 @@ Reading the height needs a paired (encrypted) connection. macOS has no API to st
 
 </details>
 
-## Before you install
-
-- **Close the IKEA / LINAK phone app.** The desk accepts only one connection at a time.
-- **More than one computer?** Use the same Deskflow version on all of them. See [Switching between computers](#switching-between-computers).
-
 ## Install on Windows
 
-**1. Pair the desk (once)**
+The short version is in [Get started](#get-started). Some details:
 
-Hold the Bluetooth button on the desk panel until the blue light blinks, then add the device in Windows Bluetooth settings. Windows showing **"Not connected"** afterwards is normal for Bluetooth LE devices. Deskflow connects by itself and shows the real state in its settings.
+- **Installer:** `Deskflow-…-Windows-Setup.exe` installs for your user only, into `%LOCALAPPDATA%\Programs\Deskflow`, and adds Deskflow to the Start menu and to *Settings → Apps*, where you can uninstall it. Uninstalling keeps your settings.
+- **No install:** the `…-Windows-x64.zip` in the same release runs from any folder: unzip it and start `Deskflow.exe`.
+- **SmartScreen:** the installer isn't code-signed, so Windows may show *"Windows protected your PC"* the first time. Click **More info → Run anyway**.
+- **Pairing the desk:** hold the Bluetooth button on the desk panel until the blue light blinks, then add the device in Windows Bluetooth settings. Windows showing **"Not connected"** afterwards is normal for Bluetooth LE devices. Deskflow connects by itself and shows the real state in its settings.
+- **Start with Windows** adds a Task Scheduler task called **Deskflow** that starts it 10 seconds after you sign in.
 
-**2. Install**
+Settings and the log are stored in `%APPDATA%\Deskflow`. If Deskflow ever fails to start, the reason is in `crash.log` there.
 
-Run `Deskflow-…-Windows-Setup.exe` from the [latest release](https://github.com/istvan-kadar-dr/deskflow/releases/latest). It installs for your user only, into `%LOCALAPPDATA%\Programs\Deskflow`, and adds Deskflow to the Start menu and to *Settings → Apps*, where you can uninstall it. Prefer not to install? The `…-Windows-x64.zip` in the same release runs from any folder: unzip it and start `Deskflow.exe`.
-
-The installer isn't code-signed, so Windows SmartScreen may show *"Windows protected your PC"* the first time. Click **More info → Run anyway**.
-
-**Or run it from source** (needs Python 3.12 or newer)
+**Run it from source** (needs Python 3.12 or newer)
 
 ```powershell
 git clone https://github.com/istvan-kadar-dr/deskflow.git
@@ -176,11 +192,7 @@ python -m venv .venv
 .venv\Scripts\pythonw run_deskflow.pyw
 ```
 
-Use `.venv\Scripts\python -m deskflow` instead if you want to see a console. Settings and the log are stored in `%APPDATA%\Deskflow`; if Deskflow ever fails to start, the reason is in `crash.log` there.
-
-*Start with Windows* adds a Task Scheduler task called **Deskflow** that starts it 10 seconds after you sign in. Install into the project's `.venv` as above: packages installed with `pip install --user` from inside a sandboxed app (for example an app-store terminal or an AI coding app) may be invisible to programs started by Windows at sign-in.
-
-Then [set your heights](#set-your-heights).
+Use `.venv\Scripts\python -m deskflow` instead if you want to see a console. Install into the project's `.venv` as above: packages installed with `pip install --user` from inside a sandboxed app (for example an app-store terminal or an AI coding app) may be invisible to programs started by Windows at sign-in.
 
 ## Install on macOS
 
@@ -216,6 +228,8 @@ This puts `Deskflow.app` in the `Applications` folder of your home folder. To up
 
 ## Set your heights
 
+Only for the standing desk mode.
+
 1. Open **Settings** from the Deskflow icon.
 2. Move the desk with its panel to your sitting height, click **Read**, and when the new height appears, click **Use current** next to *Sitting height*.
 3. Do the same for standing.
@@ -234,18 +248,21 @@ Deskflow keeps the desk connected while you're at the computer. Meanwhile other 
 - **If no computer can see the desk:** something still holds it, or its controller is stuck. Unplug the desk from the wall for 30 seconds; it shows up again right after.
 - **A connected computer can't be pushed off from another one.** Bluetooth has no such command, and the desk doesn't say who is connected to it. Disconnect or lock the first computer.
 - The phone app can't connect either while Deskflow holds the desk. Choose *Disconnect* first.
+- Use the same Deskflow version on all computers.
 
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
 | **No desk found, or "Desk not visible"** | Close the phone app and choose *Disconnect* in Deskflow on other computers. If the desk isn't paired yet, then hold the Bluetooth button on the panel until the light blinks and search again. |
+| **No computer can see the desk** | Unplug the desk from the wall for 30 seconds. |
+| **Deskflow doesn't start when I sign in** | Check *Start with Windows* / *Open at login* in Settings. On Windows, look at `crash.log` in `%APPDATA%\Deskflow`. |
 | **macOS: the desk isn't in Bluetooth settings** | That's fine. Pair through Deskflow, as described [above](#install-on-macos). |
 | **macOS: "The desk isn't paired with this Mac"** | Put the desk in pairing mode, click **Connect** in Deskflow, then **Connect** in the macOS dialog within 30 seconds. |
 | **macOS: Bluetooth access was denied** | Turn on Deskflow under *System Settings → Privacy & Security → Bluetooth*, then reopen it. |
 | **macOS: no icon in the menu bar** | With many icons, the notch can hide it. Quit a few other menu bar apps. |
 | **"Desk stopped", switching is paused** | Check that nothing is in the way, then choose *Resume* in the menu. |
-| **Something else** | Look in `deskflow.log` in the settings folder (`%APPDATA%\Deskflow` on Windows, `~/Library/Application Support/Deskflow` on macOS). It records each switch and why one was held back. |
+| **Something else** | Look in `deskflow.log` in the settings folder (`%APPDATA%\Deskflow` on Windows, `~/Library/Application Support/Deskflow` on macOS). It records each switch and break, and why one was held back. |
 
 ## For developers
 
@@ -282,7 +299,7 @@ flowchart TD
 |---|---|---|
 | `deskflow/app.py` | Tray / menu bar app; ties everything together | No |
 | `deskflow/scheduler.py` | When to switch, and whether you're at the computer | No |
-| `deskflow/popup.py`, `settings_window.py`, `tips.py`, `icons.py` | Everything you see | No |
+| `deskflow/popup.py`, `settings_window.py`, `tips.py`, `icons.py` | Everything you see, and the tips and stand-up tasks | No |
 | `deskflow/desk.py` | Bluetooth connection, Connect / Disconnect, pairing | No |
 | `deskflow/safe_move.py` | Moves a desk, with all the safety checks | No |
 | `deskflow/desks/base.py` | What a driver has to provide | No |
