@@ -790,6 +790,11 @@ def self_test() -> int:
     if IS_MAC:
         from . import macos
         macos.idle_seconds()
+    elif sys.platform == "win32":
+        # Bleak loads its Windows Bluetooth backend only on first use; make sure a build includes it.
+        from bleak.backends.winrt import client as _client, scanner as _scanner  # noqa: F401
+        from .power_events import PowerEvents
+        PowerEvents()
     assert all(t.icon_path.is_file() for t in TIPS)
     assert not icons.tray_icon(SIT, "error").isNull()
     SettingsWindow(Settings())

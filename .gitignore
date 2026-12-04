@@ -4,8 +4,10 @@ __pycache__/
 venv/
 build/
 dist/
+out/
 *.spec
 .idea/
 .vscode/
 .claude/
 !packaging/macos/Deskflow.spec
+!packaging/windows/Deskflow.spec

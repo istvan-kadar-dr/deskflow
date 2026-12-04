@@ -24,9 +24,35 @@ jobs:
           name: macos
           path: out/*.dmg
           if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: The tag must match the version in the code
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: grep -qx "__version__ = \"${GITHUB_REF_NAME#v}\"" deskflow/__init__.py
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build Deskflow.exe, the zip and the installer
+        shell: pwsh
+        run: ./packaging/windows/build.ps1 -Out out -Installer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            out/*.exe
+            out/*.zip
+          if-no-files-found: error
   draft:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: macos
+    needs: [macos, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

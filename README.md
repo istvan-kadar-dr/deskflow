@@ -25,7 +25,10 @@
 
 **Windows**
 
-A ready-made download is coming. For now, [install it with Python](#install-on-windows).
+1. Download `Deskflow-…-Windows-Setup.exe` from the [latest release](https://github.com/istvan-kadar-dr/deskflow/releases/latest) and run it. No admin rights needed.
+2. Windows may warn *"Windows protected your PC"*, because the installer isn't signed. Click **More info**, then **Run anyway**.
+3. Hold the Bluetooth button on the desk panel until it blinks, and add the desk in Windows Bluetooth settings.
+4. Deskflow starts in the tray (bottom right). [Set your heights](#set-your-heights). Done!
 
 <sub>Close the IKEA / LINAK phone app first. Something not working? See [Troubleshooting](#troubleshooting). Another desk? See [Compatibility](#compatibility).</sub>
 
@@ -157,7 +160,13 @@ Reading the height needs a paired (encrypted) connection. macOS has no API to st
 
 Hold the Bluetooth button on the desk panel until the blue light blinks, then add the device in Windows Bluetooth settings. Windows showing **"Not connected"** afterwards is normal for Bluetooth LE devices. Deskflow connects by itself and shows the real state in its settings.
 
-**2. Install and run** (needs Python 3.12 or newer)
+**2. Install**
+
+Run `Deskflow-…-Windows-Setup.exe` from the [latest release](https://github.com/istvan-kadar-dr/deskflow/releases/latest). It installs for your user only, into `%LOCALAPPDATA%\Programs\Deskflow`, and adds Deskflow to the Start menu and to *Settings → Apps*, where you can uninstall it. Prefer not to install? The `…-Windows-x64.zip` in the same release runs from any folder: unzip it and start `Deskflow.exe`.
+
+The installer isn't code-signed, so Windows SmartScreen may show *"Windows protected your PC"* the first time. Click **More info → Run anyway**.
+
+**Or run it from source** (needs Python 3.12 or newer)
 
 ```powershell
 git clone https://github.com/istvan-kadar-dr/deskflow.git
@@ -280,8 +289,9 @@ flowchart TD
 | `deskflow/desks/__init__.py` | The list of drivers | One line per desk |
 | **`deskflow/desks/linak.py`** | **LINAK / IKEA IDÅSEN driver** | **Yes** |
 | `deskflow/desks/_template.py` | Starting point for a new driver | – |
-| `deskflow/macos.py`, `autostart.py` | What differs between Windows and macOS | No |
+| `deskflow/macos.py`, `power_events.py`, `autostart.py` | What differs between Windows and macOS | No |
 | `packaging/macos/` | Builds `Deskflow.app` with PyInstaller | No |
+| `packaging/windows/` | Builds `Deskflow.exe` with PyInstaller, and the installer with Inno Setup (`build.ps1 -Out out -Installer`) | No |
 | `.github/workflows/` | Tests every change on Windows and macOS, and builds a draft release when a version tag is pushed | No |
 
 ## Add your desk
