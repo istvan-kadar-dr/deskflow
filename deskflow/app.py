@@ -55,6 +55,7 @@ class DeskflowApp(QObject):
         self.snooze_until: datetime | None = None
         self.paused_until: datetime | None = None
         self.blocked_reason: str | None = None  # set after a failed move; needs the user to resume
+        self.blocked_at: datetime | None = None
         self.reachable = True
         self.away_since: datetime | None = None
         self.pending_check = False   # waiting for a height read before prompting
@@ -218,7 +219,8 @@ class DeskflowApp(QObject):
             else:
                 status = "Desk not nearby"
         elif self.blocked_reason:
-            badge, status = "error", "Stopped: needs your attention"
+            when = f" at {self.blocked_at:%H:%M}" if self.blocked_at else ""
+            badge, status = "error", f"Paused: desk stopped{when} · Resume in menu"
         elif not self.reachable:
             badge, status = "error", f"{pos} · desk not reachable"
         elif self.paused_until:
@@ -733,9 +735,16 @@ class DeskflowApp(QObject):
             self.last_change = datetime.now()
             if self.reachable:
                 self.blocked_reason = result.message
+                self.blocked_at = datetime.now()
+                log.info("Automatic switching paused until Resume")
                 self.popup.show_message("Desk stopped", result.message, 20_000, keep_tip=bool(tip),
                                         footer="Switching is paused. Use Resume in the menu.",
                                         footer_icon=FluentIcon.PAUSE)
+                # The popup goes away; this stays in the notification centre.
+                self.tray.showMessage("Deskflow: desk stopped",
+                                      "Automatic switching is paused. Check that nothing is in the way, "
+                                      "then choose Resume in the menu.",
+                                      QSystemTrayIcon.MessageIcon.Warning, 10000)
             else:
                 self.popup.hide()
         self._refresh_ui()
@@ -779,7 +788,7 @@ class DeskflowApp(QObject):
 
     def _resume(self):
         self.paused_until = None
-        self.blocked_reason = None
+        self.blocked_reason = self.blocked_at = None
         self.snooze_until = None
         self.last_change = datetime.now()
         self._read_height()

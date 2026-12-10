@@ -63,7 +63,7 @@ class SafeMoveTest(unittest.TestCase):
         self.check(FakeDesk((700, 0)), 800, False, "didn't start")
 
     def test_wrong_way(self):
-        self.check(FakeDesk((700, 0), (699, -10)), 800, False, "other way")
+        self.check(FakeDesk((700, 0), (699, -10)), 800, False, "reversed")
 
     def test_drifts_away_without_speed_sign(self):
         self.check(FakeDesk((700, 0), (720, 1), (710, 1)), 800, False, "away from the target")

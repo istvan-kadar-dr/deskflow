@@ -66,7 +66,8 @@ async def safe_move(driver: DeskDriver, target_mm: float,
                 moved = True
                 if (now.speed > 0) != (direction > 0):
                     return MoveResult(False, last,
-                                      "The desk moved the other way (panel pressed?), so the move was cancelled.")
+                                      "The desk reversed: its anti-collision may have hit something, "
+                                      "or the panel was pressed. The move was cancelled.")
 
             if dist > best + DRIFT_MM:
                 return MoveResult(False, last, "The desk moved away from the target, so the move was cancelled.")
