@@ -50,8 +50,10 @@ jobs:
             out/*.exe
             out/*.zip
           if-no-files-found: error
+  # Runs when at least one build worked: GitHub's macOS machines are sometimes too busy to start a job,
+  # and that shouldn't hold up the Windows download. "Re-run failed jobs" later adds the missing file.
   draft:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: always() && startsWith(github.ref, 'refs/tags/') && (needs.windows.result == 'success' || needs.macos.result == 'success')
     needs: [macos, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -63,7 +65,19 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
         run: |
           (cd out && sha256sum * > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --title "Deskflow ${GITHUB_REF_NAME#v}" --generate-notes
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run after a missing build: add the new files to the existing draft.
+            gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            missing=""
+            [ "$MACOS" = success ] || missing="macOS"
+            [ "$WINDOWS" = success ] || missing="Windows"
+            notes=""
+            [ -n "$missing" ] && notes="The $missing download is still being built and will be added to this release."
+            gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "Deskflow ${GITHUB_REF_NAME#v}" --notes "$notes" --generate-notes
+          fi
